@@ -60,21 +60,9 @@ but this is difficult
 
 function clause execute (JAL(imm, rd)) = {
   let target = PC + sign_extend(imm);
-  /* Extensions get the first checks on the prospective target address. */
-  match ext_control_check_pc(target) {
-    Ext_ControlAddr_Error(e) => Ext_ControlAddr_Check_Failure(e),
-    Ext_ControlAddr_OK(target) => {
-      /* Perform standard alignment check */
-      let target_bits = bits_of(target);
-      if bit_to_bool(target_bits[1]) & not(currentlyEnabled(Ext_Zca)) then {
-        Memory_Exception(target, E_Fetch_Addr_Align())
-      } else {
-        X(rd) = get_next_pc();
-        set_next_pc(target_bits);
-        RETIRE_SUCCESS
-      }
-    }
-  }
+  X(rd) = get_next_pc();
+  set_next_pc(target);
+  RETIRE_SUCCESS
 }
 
 /* TODO: handle 2-byte-alignment in mappings */
@@ -117,22 +105,9 @@ function clause execute (BTYPE(imm, rs2, rs1, op)) = {
     BLTU => X(rs1) <_u X(rs2),
     BGEU => X(rs1) >=_u X(rs2)
   };
-  if taken then {
-    let target = PC + sign_extend(imm);
-    /* Extensions get the first checks on the prospective target address. */
-    match ext_control_check_pc(target) {
-      Ext_ControlAddr_Error(e) => Ext_ControlAddr_Check_Failure(e),
-      Ext_ControlAddr_OK(target) => {
-        let target_bits = bits_of(target);
-        if bit_to_bool(target_bits[1]) & not(currentlyEnabled(Ext_Zca)) then {
-          Memory_Exception(target, E_Fetch_Addr_Align())
-        } else {
-          set_next_pc(target_bits);
-          RETIRE_SUCCESS
-        }
-      }
-    }
-  } else RETIRE_SUCCESS
+  let target = if taken then PC + sign_extend(imm) else PC;
+  set_next_pc(target);
+  RETIRE_SUCCESS;
 }
 
 mapping btype_mnemonic : bop <-> string = {
@@ -207,11 +182,11 @@ mapping clause encdec = SHIFTIOP(shamt, rs1, rd, SRAI)
   when xlen == 64 | shamt[5] == bitzero
 
 function clause execute (SHIFTIOP(shamt, rs1, rd, op)) = {
-  let shamt = shamt[log2_xlen - 1 .. 0];
+  let shamt_val = shamt;
   X(rd) = match op {
-    SLLI => X(rs1) << shamt,
-    SRLI => X(rs1) >> shamt,
-    SRAI => shift_bits_right_arith(X(rs1), shamt),
+    SLLI => X(rs1) << shamt_val,
+    SRLI => X(rs1) >> shamt_val,
+    SRAI => shift_bits_right_arith(X(rs1), shamt_val),
   };
   RETIRE_SUCCESS
 }
@@ -247,10 +222,10 @@ function clause execute (RTYPE(rs2, rs1, rd, op)) = {
     AND  => X(rs1) & X(rs2),
     OR   => X(rs1) | X(rs2),
     XOR  => X(rs1) ^ X(rs2),
-    SLL  => X(rs1) << X(rs2)[log2_xlen - 1 .. 0],
-    SRL  => X(rs1) >> X(rs2)[log2_xlen - 1 .. 0],
+    SLL  => X(rs1) << X(rs2),
+    SRL  => X(rs1) >> X(rs2),
     SUB  => X(rs1) - X(rs2),
-    SRA  => shift_bits_right_arith(X(rs1), X(rs2)[log2_xlen - 1 .. 0]),
+    SRA  => shift_bits_right_arith(X(rs1), X(rs2)),
   };
   RETIRE_SUCCESS
 }
@@ -317,13 +292,11 @@ mapping clause encdec = STORE(imm7 @ imm5, rs2, rs1, width)
   when width <= xlen_bytes
 
 function clause execute (STORE(imm, rs2, rs1, width)) = {
-  let offset : xlenbits = sign_extend(imm);
-
-  // This is checked during decoding.
   assert(width <= xlen_bytes);
-
-  let data = X(rs2)[width * 8 - 1 .. 0];
-  match vmem_write(rs1, offset, width, data, Write(Data), false, false, false) {
+  assert(width * 8 == xlen);
+  let offset : xlenbits = sign_extend(imm);
+  let write_data = X(rs2);
+  match vmem_write(rs1, offset, width, write_data, Write(Data), false, false, false) {
     Ok(_) => RETIRE_SUCCESS,
     Err(e) => e,
   }

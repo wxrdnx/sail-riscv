@@ -48,6 +48,7 @@ function clause execute (AMO(op, aq, rl, rs2, rs1, width, rd)) = {
 
   // This is checked during decoding.
   assert(width <= xlen_bytes);
+  assert(width * 8 == xlen);
 
   /* Get the address, X(rs1) (no offset).
     * Some extensions perform additional checks on address validity.
@@ -55,12 +56,10 @@ function clause execute (AMO(op, aq, rl, rs2, rs1, width, rd)) = {
   match ext_data_get_addr(rs1, zeros(), ReadWrite(Data, Data), width) {
     Ext_DataAddr_Error(e)  => Ext_DataAddr_Check_Failure(e),
     Ext_DataAddr_OK(vaddr) => {
-      if not(is_aligned_addr(bits_of(vaddr), width))
-      then Memory_Exception(vaddr, E_SAMO_Addr_Align())
-      else match translateAddr(vaddr, ReadWrite(Data, Data)) {
+      match translateAddr(vaddr, ReadWrite(Data, Data)) {
         Err(e, _) => Memory_Exception(vaddr, e),
         Ok(addr, _) => {
-          let rs2_val = X(rs2)[width * 8 - 1 .. 0];
+          let rs2_val = X(rs2);
           match mem_write_ea(addr, width, aq & rl, rl, true) {
             Err(e) => Memory_Exception(vaddr, e),
             Ok(_) => {

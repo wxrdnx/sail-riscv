@@ -67,7 +67,8 @@ function clause execute (STORECON(aq, rl, rs2, rs1, width, rd)) = {
   /* normal non-rmem case
    * RMEM: SC is allowed to succeed (but might fail later)
    */
-  let data = X(rs2)[width * 8 - 1 .. 0];
+  let data = X(rs2);
+  assert(width * 8 == xlen);
   match vmem_write(rs1, zeros(), width, data, Write(Data), aq & rl, rl, true) {
     Ok(b) => {
       X(rd) = zero_extend(bool_bits(~(b)));
