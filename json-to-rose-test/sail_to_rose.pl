@@ -12,6 +12,8 @@ use FindBin;
 
 use lib "$FindBin::Bin";
 use ArgXlat;
+use ASTNode;
+use ASTType;
 
 my $riscv_ast_json_file = "sail_semantics.json";
 my $riscv_ast_json_str = read_file($riscv_ast_json_file);
@@ -181,26 +183,29 @@ sub do_pat {
     if (exists $ast->{"P_typ"}) {
         # Ignore type annotation
         my (undef, $p_id) = @{$ast->{"P_typ"}};
-        return $p_id->{"P_id"}->[0]->{"Id"};
+        return ASTNode->new(type => ASTType::EXP_VAR, value => $p_id);
     }
     elsif (exists $ast->{"P_id"}) {
-        return $ast->{"P_id"}->[0]->{"Id"};
+        my $p_id = $ast->{"P_id"}->[0]->{"Id"};
+        return ASTNode->new(type => ASTType::EXP_VAR, value => $p_id);
     }
     elsif (exists $ast->{"P_var"}) {
-        return $ast->{"P_var"}->[0]->{"P_id"}->[0]->{"Id"};
+        my $p_id = $ast->{"P_var"}->[0]->{"P_id"}->[0]->{"Id"};
+        return ASTNode->new(type => ASTType::EXP_VAR, value => $p_id);
     }
     elsif (exists $ast->{"P_app"}) {
         my $app = $ast->{"P_app"};
         my $id = $app->[0]->{"Id"};
-        my $arg = join(",", map {do_pat($_)} @{$app->[1]});
-        return "$id($arg)";
+        my $args = map {do_pat($_)} @{$app->[1]};
+        return ASTNode->new(type => ASTType::EXP_FUNC, value => $id, children => $args);
     }
     elsif (exists $ast->{"P_tuple"}) {
         my $tuple = $ast->{"P_tuple"}->[0];
-        return "[" . join(",", map {do_pat($_)} @$tuple) . "]";
+        my $tuple_elem = map {do_pat($_)} @$tuple;
+        return ASTNode->new(type => ASTType::EXP_TUPLE, children => $tuple_elem);
     }
     elsif (exists $ast->{"P_wild"}) {
-        return "...";
+        return ASTNode->new(type => ASTType::EXP_WILD);
     }
 }
 
@@ -216,52 +221,63 @@ sub do_letbind {
     my ($ast) = @_;
     my ($pat_ast, $exp_ast) = @{$ast->{"LB_val"}};
 
+    # Ignore redundant assignments in C-extensions
+    if ($curr_set =~ /^C_.*$/) {
+        return ASTNode->new_null_node();
+    }
     # Ignore type-level variable binding
     if (exists $pat_ast->{"P_var"}->[1]->{"TP_var"}) {
-        return "";
+        return ASTNode->new_null_node();
     }
+
     my $id = do_pat($pat_ast);
     my $exp = do_exp($exp_ast);
-
-    # Ignore redundant assignments in C-extensions
-    if ($curr_set !~ /^C_.*$/) {
-        my $rose_code = " " x 8 . "BaseSemantics::SValuePtr $id";
-        if (exists $exp_ast->{"E_match"}) {
-            # the placeholder for E_match will be "<match>"
-            $exp =~ s/<match>/$id/gm;
-            $rose_code = "$rose_code;\n$exp";
-        }
-        elsif ($rose_code ne "" && $exp ne "") {
-            $rose_code = "$rose_code = $exp";
-        }
-        else {
-            $rose_code = "";
-        }
-        return $rose_code;
+    if ($id->{type} == ASTType::NULL || $exp->{type} == ASTType::NULL) {
+        return ASTNode->new_null_node();
     }
-    else {
-        return "";
-    }
+    my $let_node = ASTNode->new(type => ASTType::EXP_ASSIGN, value => $id);
+    $let_node->append_child($exp);
+    return $let_node;
+    #my $rose_code = " " x 8 . "BaseSemantics::SValuePtr $id";
+    #if (exists $exp_ast->{"E_match"}) {
+    #    # the placeholder for E_match will be "<match>"
+    #    $exp =~ s/<match>/$id/gm;
+    #    $rose_code = "$rose_code;\n$exp";
+    #}
+    #elsif ($rose_code ne "" && $exp ne "") {
+    #    $rose_code = "$rose_code = $exp";
+    #}
+    #else {
+    #    $rose_code = "";
+    #}
+    #return $rose_code;
 }
 
 sub do_exp {
     my ($ast) = @_;
     if (exists $ast->{"E_block"}) {
         my ($exps_ast) = @{$ast->{"E_block"}};
-        foreach my $exp (@$exps_ast) {
-            my $code = do_exp($exp);
-        }
-        return join("\n", map {
-            # Ignore RETIRE_SUCCESS and RETIRE_FAIL
-            my $code = do_exp($_) // "";
-            $code if $code !~ /^RETIRE_(SUCCESS|FAIL)$/;
-        } @$exps_ast);
+        my $asts = map { do_exp($_); } @$exps_ast;
+        return ASTNode->new(type => ASTType::EXP_BLOCK, children => $asts);
+        #return join("\n", map {
+        #    # Ignore RETIRE_SUCCESS and RETIRE_FAIL
+        #    my $code = do_exp($_) // "";
+        #    $code if $code !~ /^RETIRE_(SUCCESS|FAIL)$/;
+        #} @$exps_ast);
     }
     elsif (exists $ast->{"E_let"}) {
         my ($letbind_ast, $exp_ast) = @{$ast->{"E_let"}};
-        my $rose_code = do_letbind($letbind_ast);
-        my $next_code = do_exp($exp_ast);
-        return $rose_code ? ($next_code ? "$rose_code;\n$next_code" : $rose_code) : $next_code;
+        my $let_node = do_letbind($letbind_ast);
+        my $next_node = do_exp($exp_ast);
+        if (ASTNode->is_null_node($let_node)) {
+            return $next_node;
+        }
+        if (ASTNode->is_null_node($next_node)) {
+            return $let_node;
+        }
+        $let_node->append_sibling($next_node);
+        return $let_node;
+        #return $rose_code ? ($next_code ? "$rose_code;\n$next_code" : $rose_code) : $next_code;
     }
     elsif (exists $ast->{"E_app"}) {
         my ($id_ast, $exps_ast) = @{$ast->{"E_app"}};
@@ -269,17 +285,20 @@ sub do_exp {
             my $function_name = $id_ast->{"Id"};
             if ($function_name eq "sign_extend") {
                 my ($se_num_ast, $se_exp_ast) = @{$exps_ast};
-                my $se_num = do_exp($se_num_ast);
-                my $se_exp = do_exp($se_exp_ast);
-                return "d->SignExtend($se_exp, $se_num)";
+                my $func_node = ASTNode->new(type => ASTType::EXP_FUNC, value => ASTType::OP_SIGN_EXTEND);
+                $func_node->append_child(do_exp($se_num_node));
+                $func_node->append_child(do_exp($se_exp_node));
+                return $func_node;
+                #return "d->SignExtend($se_exp, $se_num)";
             }
             elsif ($function_name eq "bitvector_concat") {
                 # We use shift instead of concat
                 my ($concat_id_ast, $concat_bit_ast) = @{$exps_ast};
-                my $concat_id = do_exp($concat_id_ast);
-                my $concat_bit_hex = do_exp($concat_bit_ast);
-                my $rose_code = "";
+                my $concat_id_node = do_exp($concat_id_ast);
+                my $concat_bit_hex_node = do_exp($concat_bit_ast);
+                #my $rose_code = "";
                 # If the shift length is a scalar, apply ops->shiftLeft and ops->add
+                my $concat_bit_hex = $concat_bit_hex_node->{value};
                 if ($concat_bit_hex =~ /^0x[0-9a-fA-F]+/) {
                     $concat_bit_hex =~ s/0x//g;
                     my $concat_bit_len = length($concat_bit_hex) * 4;
@@ -804,8 +823,9 @@ sub do_exp {
     elsif (exists $ast->{"E_id"}) {
         my ($id_ast) = @{$ast->{"E_id"}};
         my $id = $id_ast->{"Id"};
+        # Ignore RETIRE_SUCCESS and RETIRE_FAIL
         if ($id eq "RETIRE_SUCCESS" || $id eq "RETIRE_FAIL") {
-            return "";
+            return ASTNode->new_null_node();
         }
         return rose_tr($id);
     }
