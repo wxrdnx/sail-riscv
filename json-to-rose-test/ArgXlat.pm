@@ -59,6 +59,16 @@ our %sail_rose_args_map = (
         "rs1"   => 1,
         "shamt" => 2,
     },
+    "LOAD" => {
+        "imm"   => 1,
+        "rs1"   => 1,
+        "rd"    => 0,
+    },
+    "STORE" => {
+        "imm"   => 1,
+        "rs2"   => 0,
+        "rs1"   => 1,
+    },
     "LOADRES" => {
         "rd"  => 0,
         "rs1" => 1,
