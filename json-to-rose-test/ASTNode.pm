@@ -43,34 +43,28 @@ sub new_hex_node {
     return $class->new(type => ASTType::LIT_HEX, value => $hex, children => $args);
 }
 
-sub new_func_node {
-    my ($class, $id, $args) = @_;
-    return $class->new(type => ASTType::EXP_FUNC, value => $id, children => $args);
-}
-
 sub new_var_node {
     my ($class, $id) = @_;
     return ASTNode->new(type => ASTType::EXP_VAR, value => $id);
 }
 
-sub new_app_node {
+sub new_func_node {
     my ($class, $id, $args) = @_;
-    return ASTNode->new(type => ASTType::EXP_APP, value => $id, children => $args);
+    return $class->new(type => ASTType::EXP_FUNC, value => $id, children => $args);
 }
 
-sub new_ternary_node {
-    my ($class, $id, $args) = @_;
-    return $class->new(type => ASTType::EXP_TERNARY, value => $id, children => $args);
+sub new_tuple_node {
+    my ($class, $tuple_elem) = @_;
+    return ASTNode->new(type => ASTType::EXP_TUPLE, children => $tuple_elem);
 }
 
-sub new_mem_read_node {
-    my ($class, $id, $target) = @_;
-    return $class->new(type => ASTType::EXP_MEM_READ, value => [$id, $target]);
+sub new_wild_node {
+    return ASTNode->new(type => ASTType::EXP_WILD);
 }
 
-sub new_mem_write_node {
-    my ($class, $id, $target, $write_data) = @_;
-    return $class->new(type => ASTType::EXP_MEM_WRITE, value => [$id, $target, $write_data]);
+sub new_block_node {
+    my ($class, $asts) = @_;
+    return $class->new(type => ASTType::EXP_BLOCK, children => $asts);
 }
 
 sub new_assign_node {
@@ -85,17 +79,123 @@ sub new_match_node {
 
 sub new_match_op_node {
     my ($class, $key, $value) = @_;
-    return ASTNode->new(type => ASTType::EXP_MATCH_OP, value => [{ key => $key, value => $value }]);
+    return ASTNode->new(type => ASTType::EXP_MATCH_OP, value => { key => $key, value => $value });
 }
 
-sub new_block_node {
-    my ($class, $asts) = @_;
-    return $class->new(type => ASTType::EXP_BLOCK, children => $asts);
+sub new_app_node {
+    my ($class, $id, $args) = @_;
+    return ASTNode->new(type => ASTType::EXP_APP, value => $id, children => $args);
+}
+
+sub new_ternary_node {
+    my ($class, $id, $if_node, $else_node) = @_;
+    return $class->new(type => ASTType::EXP_TERNARY, value => $id, children => [$if_node, $else_node]);
+}
+
+sub new_return_node {
+    my ($class) = @_;
+    return $class->new(type => ASTType::EXP_RETURN);
+}
+
+sub new_field_node {
+    my ($class, $var, $field) = @_;
+    return $class->new(type => ASTType::EXP_FIELD, value => { var => $var, field => $field });
+}
+
+sub new_convert_node {
+    my ($class, $conv_insn, $conv_type) = @_;
+    return $class->new(type => ASTType::EXP_CONVERT, value => { insn => $conv_insn, type => $conv_type});
 }
 
 sub is_null_node {
+    $DB::single = 1;
     my ($self) = @_;
     return $self->{type} == ASTType::NULL;
+}
+
+sub is_value_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::LIT_NUM;
+}
+
+sub is_id_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::LIT_ID;
+}
+
+sub is_hex_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::LIT_HEX;
+}
+
+sub is_var_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_VAR;
+}
+
+sub is_func_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_FUNC;
+}
+
+sub is_tuple_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_TUPLE;
+}
+
+sub is_wild_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_WILD;
+}
+
+sub is_block_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_BLOCK;
+}
+
+sub is_assign_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_ASSIGN;
+}
+
+sub is_match_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_MATCH;
+}
+
+sub is_match_op_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_MATCH_OP;
+}
+
+sub is_app_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_APP;
+}
+
+sub is_ternary_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_TERNARY;
+}
+
+sub is_return_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_RETURN;
+}
+
+sub is_field_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_FIELD;
+}
+
+sub is_convert_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_CONVERT;
+}
+
+sub attribute_exists {
+    my ($self, $attr_key) = @_;
+    return exists $self->{attribute}->{$attr_key};
 }
 
 sub append_child {

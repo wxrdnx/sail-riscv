@@ -9,6 +9,7 @@ our @EXPORT_OK = qw(
     INDENT
     TEMP_VAR
     IS_UNSIGNED_VAR
+    ITE_SIGNEDNESS
     WIDTH_BYTES_VAR
 );
 
@@ -22,7 +23,9 @@ use constant {
     INDENT => 4,
     TEMP_VAR => "tmp",
     IS_UNSIGNED_VAR => "is_unsigned",
-    WIDTH_BYTES_VAR => "width_bytes",
+    WIDTH_BYTES_VAR => "width",
+    SIGNEDNESS_ATTR => "signedness",
+    ITE_SIGNEDNESS => -1,
 };
 
 #
@@ -38,11 +41,13 @@ our $riscv_subsets = Set::Scalar->new(
     #"LOAD",
     #"STORE",
     #"ADDIW",
-    "RTYPEW",
+    #"RTYPEW",
     #"SHIFTIWOP",
     #"LOADRES",
     #"STORECON",
     #"AMO",
+    #"MUL",
+    "DIV",
     #"C_NOP",
     #"C_ADDI4SPN",
     #"C_LW",

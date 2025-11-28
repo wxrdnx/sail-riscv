@@ -14,14 +14,21 @@ use Data::Dumper;
 
 sub print_func {
     my ($func_name, $func_args, $curr_set, $lookup, $indent_lvl) = @_;
-    my @args = @{$func_args};
     print $func_name;
     print "(";
-    for my $i (0 .. $#args) {
-        print_ast($args[$i], $curr_set, $lookup, $indent_lvl);
-        print ", " if $i != $#args;
+    for my $i (0 .. $#$func_args) {
+        print_ast($func_args->[$i], $curr_set, $lookup, $indent_lvl);
+        print ", " if $i != $#$func_args;
     }
     print ")";
+}
+
+sub print_op {
+    my ($op_name, $func_args, $curr_set, $lookup, $indent_lvl) = @_;
+    for my $i (0 .. $#$func_args) {
+        print_ast($func_args->[$i], $curr_set, $lookup, $indent_lvl);
+        print " $op_name " if $i != $#$func_args;
+    }
 }
 
 sub print_indent {
@@ -30,37 +37,62 @@ sub print_indent {
 }
 
 sub print_declare {
+    my ($var_name, $indent_lvl) = @_;
+    print_indent("BaseSemantics::SValuePtr $var_name;\n", $indent_lvl);
+}
 
+sub print_declare_if_undeclared {
+    my ($var_name, $lookup, $indent_lvl) = @_;
+    if (!exists $lookup->{$var_name}) {
+        # Already indent, so set indent level to 0
+        print_declare($var_name, 0);
+    }
+}
+
+sub print_assign {
+    my ($lhs_node, $rhs_node, $curr_set, $lookup, $indent_lvl) = @_;
+    my $lhs = $lhs_node->{value};
+    if (exists $lookup->{$lhs}) {
+        print_indent("$lhs = ", $indent_lvl);
+    }
+    else {
+        print_indent("BaseSemantics::SValuePtr $lhs = ", $indent_lvl);
+    }
+    print_ast($rhs_node, $curr_set, $lookup, $indent_lvl);
+    print ";\n";
+    $lookup->{$lhs} = { "var" => $lhs_node, "ref" => $rhs_node};
 }
 
 sub print_switch {
-    my ($match_var, $match_exprs, $curr_set, $lookup, $indent_lvl) = @_;
-    my @children_ast = @$match_exprs;
+    my ($match_var, $result_var, $match_exprs, $curr_set, $lookup, $indent_lvl) = @_;
+    if ($match_exprs->[0]->{type} == ASTType::EXP_MATCH_OP) {
+        $match_var = "insn->get_kind()";
+    }
     print_indent("switch ($match_var) {\n", $indent_lvl);
-    for my $i (0 .. $#children_ast) {
-        my $child_ast = $children_ast[$i];
-        if ($child_ast->{type} == ASTType::EXP_MATCH_OP) {
-            my $key = $child_ast->{value}->[0]->{key}->{value};
-            my $value = $child_ast->{value}->[0]->{value};
+    for my $i (0 .. $#$match_exprs) {
+        my $child_node = $match_exprs->[$i];
+        if ($child_node->{type} == ASTType::EXP_MATCH_OP) {
+            my $key = $child_node->{value}->{key}->{value};
+            my $value = $child_node->{value}->{value};
             # change op to riscv64_rose_..._op
             $key = "rose_riscv64_op_\L$key";
             $key =~ tr/./_/;                
             if ($curr_set eq "AMO") {                                        
                 # In Capstone, AQ and RL are treated as separate instructions
                 # Thus, we need to add all these cases back                  
-                print_indent("case ${key}_w:\n", $indent_lvl);
-                print_indent("case ${key}_w_aq:\n", $indent_lvl);
-                print_indent("case ${key}_w_aq_rl:\n", $indent_lvl);
-                print_indent("case ${key}_w_rl:\n", $indent_lvl);
-                print_indent("case ${key}_d:\n", $indent_lvl);
-                print_indent("case ${key}_d_aq:\n", $indent_lvl);
-                print_indent("case ${key}_d_aq_rl:\n", $indent_lvl);
-                print_indent("case ${key}_d_rl:\n", $indent_lvl);
+                print_indent("case ${key}_w:\n", $indent_lvl + 1);
+                print_indent("case ${key}_w_aq:\n", $indent_lvl + 1);
+                print_indent("case ${key}_w_aq_rl:\n", $indent_lvl + 1);
+                print_indent("case ${key}_w_rl:\n", $indent_lvl + 1);
+                print_indent("case ${key}_d:\n", $indent_lvl + 1);
+                print_indent("case ${key}_d_aq:\n", $indent_lvl + 1);
+                print_indent("case ${key}_d_aq_rl:\n", $indent_lvl + 1);
+                print_indent("case ${key}_d_rl:\n", $indent_lvl + 1);
             }
             else {
                 print_indent("case $key:\n", $indent_lvl + 1);
             }
-            print_indent(TEMP_VAR, $indent_lvl + 2);
+            print_indent($result_var, $indent_lvl + 2);
             print " = ";
             print_ast($value, $curr_set, $lookup, $indent_lvl + 1);
             print ";\n";
@@ -74,6 +106,302 @@ sub print_switch {
 
 }
 
+sub print_mul_op {
+    my ($lhs, $rhs, $lhs_cond, $rhs_cond, $curr_set, $lookup, $indent_lvl) = @_;
+    if (!$lhs_cond->is_value_node() && !$rhs_cond->is_value_node()) {
+        print "\n";
+        # Signed x Signed
+        print_indent("", $indent_lvl + 1);
+        print "((";
+        print_ast($lhs_cond, $curr_set, $lookup, $indent_lvl + 1);
+        print ") && (";
+        print_ast($rhs_cond, $curr_set, $lookup, $indent_lvl + 1);
+        print "))\n";
+        print_indent("? (", $indent_lvl + 2);
+        print_func("ops->signedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        print ")\n";
+
+        # Signed x Unigned
+        print_indent("", $indent_lvl + 1);
+        print ": ((";
+        print_ast($lhs_cond, $curr_set, $lookup, $indent_lvl + 1);
+        print ") && !(";
+        print_ast($rhs_cond, $curr_set, $lookup, $indent_lvl + 1);
+        print "))\n";
+        print_indent("? (", $indent_lvl + 2);
+        print_func("ops->signedUnsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        print ")\n";
+
+        # Signed x Unigned
+        print_indent("", $indent_lvl + 1);
+        print ": (!(";
+        print_ast($lhs_cond, $curr_set, $lookup, $indent_lvl + 1);
+        print ") && (";
+        print_ast($rhs_cond, $curr_set, $lookup, $indent_lvl + 1);
+        print "))\n";
+        print_indent("? (", $indent_lvl + 2);
+        print_func("ops->signedUnsignedMultiply", [$rhs, $lhs], $curr_set, $lookup, $indent_lvl);
+        print ")\n";
+
+        # Unsigned x Unigned
+        print_indent("", $indent_lvl + 1);
+        print ": (";
+        print_func("ops->UnsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        print ")";
+    }
+    elsif (!$lhs_cond->is_value_node()) {
+        my $rhs_signedness = $rhs_cond->{value};
+
+        print "\n";
+
+        print_indent("", $indent_lvl + 1);
+        print "(";
+        print_ast($lhs_cond, $curr_set, $lookup, $indent_lvl + 1);
+        print ")\n";
+        print_indent("? (", $indent_lvl + 2);
+        if ($rhs_signedness) {
+            # Signed x Signed
+            print_func("ops->signedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        else {
+            # Signed x Unsigned
+            print_func("ops->signedUnsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        print ")\n";
+
+        print_indent("", $indent_lvl + 2);
+        print ": (";
+        if ($rhs_signedness) {
+            # Unsigned x Signed
+            print_func("ops->signedUnsignedMultiply", [$rhs, $lhs], $curr_set, $lookup, $indent_lvl);
+        }
+        else {
+            # Unsigned x Unsigned
+            print_func("ops->unsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        print ")";
+    }
+    elsif (!$rhs_cond->is_value_node()) {
+        my $lhs_signedness = $lhs_cond->{value};
+
+        print "\n";
+
+        print_indent("", $indent_lvl + 1);
+        print "(";
+        print_ast($rhs_cond, $curr_set, $lookup, $indent_lvl + 1);
+        print ")\n";
+        print_indent("? (", $indent_lvl + 2);
+        if ($lhs_signedness) {
+            # Signed x Signed
+            print_func("ops->signedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        else {
+            # Unsigned x Signed
+            print_func("ops->signedUnsignedMultiply", [$rhs, $lhs], $curr_set, $lookup, $indent_lvl);
+        }
+        print ")\n";
+
+        print_indent("", $indent_lvl + 2);
+        print ": (";
+        if ($lhs_signedness) {
+            # Signed x Unsigned
+            print_func("ops->signedUnsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        else {
+            # Unsigned x Unsigned
+            print_func("ops->unsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        print ")";
+    }
+    else {
+        my $lhs_signedness = $lhs_cond->{value};
+        my $rhs_signedness = $rhs_cond->{value};
+        if ($lhs_signedness && $rhs_signedness) {
+            # Signed x Signed
+            print_func("ops->signedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        elsif ($lhs_signedness && !$rhs_signedness) {
+            # Signed x Unsigned
+            print_func("ops->signedUnsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        elsif (!$lhs_signedness && $rhs_signedness) {
+            # Unsigned x Signed
+            print_func("ops->signedUnsignedMultiply", [$rhs, $lhs], $curr_set, $lookup, $indent_lvl);
+        }
+        else {
+            # Unsigned x Unsigned
+            print_func("ops->unsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+    }
+}
+
+sub try_const_fold {
+    my ($curr_node) = @_;
+    if ($curr_node->is_value_node()) {
+        return { ok => 1, value => $curr_node->{value} };
+    }
+    elsif ($curr_node->is_func_node()) {
+        my $func_op = $curr_node->{value};
+        my $func_args = $curr_node->{children};
+        if ($func_op == ASTType::OP_ADD) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} + $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_SUB) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} - $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_MUL) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} * $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_DIV_QUOT) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} / $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_NEG) {
+            my $operand_result = try_const_fold($func_args->[0]);
+            if (!$operand_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => -$operand_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_SHIFT_LEFT) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} << $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_SHIFT_RIGHT) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => ($lhs_result->{value} & 0xffffffff) >> $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_SHIFT_RIGHT_ARITH) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} >> $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_BITWISE_AND) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} & $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_BITWISE_OR) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} | $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_BITWISE_XOR) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} ^ $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_BITWISE_NOT) {
+            my $operand_result = try_const_fold($func_args->[0]);
+            if (!$operand_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => ~$operand_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_BOOL_AND) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} && $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_BOOL_OR) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} || $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_BITWISE_NOT) {
+            my $operand_result = try_const_fold($func_args->[0]);
+            if (!$operand_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => !$operand_result->{value}};
+        }
+    }
+    else {
+        return { ok => 0 };
+    }
+}
+
 sub print_rose_code {
     my ($self, $body, $args, $curr_set) = @_;
     print_indent("struct IP_$curr_set : P {\n", 0);
@@ -81,7 +409,6 @@ sub print_rose_code {
     # Generate ROSE C++ definition code
     if ($curr_set =~ /^LOAD$/) {
         print_indent("SgAsmExpression *rd = args[0];\n", 2);
-        print_indent("enum Riscv64InstructionKind op = insn->get_kind();\n", 2);
         print_load_rose_code();
 
         # For Read / Write instructions, instruction width and signness is not defined in SAIL
@@ -89,8 +416,6 @@ sub print_rose_code {
     }
     elsif ($curr_set =~ /^STORE$/) {
         print_indent("SgAsmExpression *rs2 = args[0];\n", 2);
-        print_indent("enum Riscv64InstructionKind op = insn->get_kind();\n", 2);
-        print_indent("BaseSemantics::SValuePtr write_addr = d->effectiveAddress(args[1]);\n", 2);
         print_store_rose_code();
     }
     elsif ($curr_set =~ /^C_.*$/) {
@@ -123,96 +448,70 @@ sub print_rose_code {
         if ($curr_set =~ /^LOADRES|STORECON|AMO$/) {
             print_indent("size_t width_bytes = lrsc_width_str(insn);\n", 2);
         }
-        if ($curr_set =~ /^LOADRES$/) {
-            print_indent("BaseSemantics::SValuePtr read_addr = d->effectiveAddress(rs1);\n", 2);
-        }
-        if ($curr_set =~ /^STORECON$/) {
-            print_indent("BaseSemantics::SValuePtr write_addr = d->effectiveAddress(rs1);\n", 2);
-        }
         if ($curr_set =~ /^AMO$/) {
             print_indent("bool is_unsigned = amo_signed_str(insn);\n", 2);
-            print_indent("BaseSemantics::SValuePtr addr = d->effectiveAddress(rs1);\n", 2);
-            print_indent("BaseSemantics::SValuePtr read_addr = addr;\n", 2);
-            print_indent("BaseSemantics::SValuePtr write_addr = addr;\n", 2);
         }
-        print_indent("enum Riscv64InstructionKind op = insn->get_kind();\n", 2);
     }
 
     # Parse function body
     # Generate ROSE C++ code
 
-    # Ignore NOP instructions
-    if ($curr_set !~ /^C_NOP$/) {
-        my $body_ast = ASTBuild->parse_ast($body, $curr_set);
-        print_ast($body_ast, $curr_set, {}, 2);
-    }
+    my $body_node = ASTBuild->parse_ast($body, $curr_set);
+    print_ast($body_node, $curr_set, {}, 2);
     print_indent("}\n", 1);
     print_indent("};\n\n", 0);
 }
 
 sub print_ast {
     my ($ast, $curr_set, $lookup, $indent_lvl) = @_;
-    my $ast_type = $ast->{type};
-    if ($ast_type == ASTType::NULL) {
+    if ($ast->is_null_node()) {
         return;
     }
-    elsif ($ast_type == ASTType::LIT_NUM || $ast_type == ASTType::LIT_ID
-        || $ast_type == ASTType::EXP_VAR) {
+    elsif ($ast->is_value_node() || $ast->is_id_node() || $ast->is_var_node()) {
         print $ast->{value};
     }
-    elsif ($ast_type == ASTType::EXP_FUNC) {
+    elsif ($ast->is_func_node()) {
         my $func_op = $ast->{value};
         my $func_args = $ast->{children};
 
-        if ($func_op == ASTType::OP_VMEM_READ) {
+        if ($func_op == ASTType::OP_MEM_READ) {
+            print_func("d->readMemory", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_VMEM_WRITE) {
-
+        elsif ($func_op == ASTType::OP_MEM_WRITE) {
+            print_indent("", $indent_lvl);
+            print_func("d->writeMemory", $func_args, $curr_set, $lookup, $indent_lvl);
+            print ";\n";
         }
-        elsif ($func_op == ASTType::OP_MEM_WRITE_VALUE) {
-
+        elsif ($func_op == ASTType::OP_EFFECTIVE_ADDRESS) {
+            print_func("d->effectiveAddress", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_MEM_WRITE_EA) {
-
-        }
-        elsif ($func_op == ASTType::OP_ERROR_HANDLE) {
-
-        }
-
         # Handle generic ones
         # Print the function name, "(", arguments, and ")" respectively
         elsif ($func_op == ASTType::OP_SIGN_EXTEND) {
-            print_func("d->SignExtend(", $func_args, $curr_set, $lookup, $indent_lvl);
-            return;
+            print_func("d->SignExtend", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         elsif ($func_op == ASTType::OP_ZERO_EXTEND) {
-            print "d->ZeroExtend";
+            print_func("d->ZeroExtend", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         elsif ($func_op == ASTType::OP_READ) {
 
         }
         elsif ($func_op == ASTType::OP_READ_REG) {
-            $func_args->[1] = ASTNode->new_value_node(XLENBITS);
-            $func_args->[2] = ASTNode->new_value_node(0);
             print_func("d->read", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         elsif ($func_op == ASTType::OP_READ_IMM) {
-            $func_args->[1] = ASTNode->new_value_node(XLENBITS);
-            $func_args->[2] = ASTNode->new_value_node(0);
             print_func("d->read", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         elsif ($func_op == ASTType::OP_WRITE_REG) {
+            # Write register will be in its own line, so indent
             print_indent("", $indent_lvl);
-            if ($func_args->[1]->{type} == ASTType::EXP_MATCH) {
+            if ($func_args->[1]->is_match_node()) {
                 # We need to use temporary variable for switch because in C++
                 # switch statement cannot be assigned directly to a variable
-                if (!exists $lookup->{TEMP_VAR}) {
-                    # !lready indent, no need to indent
-                    print "BaseSemantics::SValuePtr @{[TEMP_VAR]};\n";
-                }
+                print_declare_if_undeclared(TEMP_VAR, $lookup, $indent_lvl);
                 my $match_cases = $func_args->[1]->{children};
                 my $key = $func_args->[1]->{value}->{value};
-                print_switch($key, $match_cases, $curr_set, $lookup, $indent_lvl);
+                print_switch($key, TEMP_VAR, $match_cases, $curr_set, $lookup, $indent_lvl);
                 $func_args->[1] = ASTNode->new_id_node(TEMP_VAR);
                 print_indent("", $indent_lvl);
                 print_func("d->write", $func_args, $curr_set, $lookup, $indent_lvl);
@@ -222,15 +521,83 @@ sub print_ast {
             }
         }
         elsif ($func_op == ASTType::OP_NUMBER) {
-            $func_args->[1] = $func_args->[0];
-            $func_args->[0] = ASTNode->new_value_node(XLENBITS);
             print_func("ops->number_", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         elsif ($func_op == ASTType::OP_ADD) {
-            print_func("ops->add", $func_args, $curr_set, $lookup, $indent_lvl);
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->add", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
         }
         elsif ($func_op == ASTType::OP_SUB) {
-            print_func("ops->subtract", $func_args, $curr_set, $lookup, $indent_lvl);
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->subtract", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
+        }
+        elsif ($func_op == ASTType::OP_MUL) {
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                my $lhs_node = $func_args->[0];
+                my $rhs_node = $func_args->[1];
+                my $lhs = $lhs_node->{value};
+                my $rhs = $rhs_node->{value};
+                # Determining which version of multiplication to apply is painful
+                # In SAIL, multiplication is split into signedMultiply, unsignedMultiply, and signedUnsignedMultiply
+                # Here, we look for the following pattern to determine which multiply to use:
+                # The default in SAIL is signed multiply
+                my $lhs_signedness = 1;
+                my $rhs_signedness = 1;
+
+                # First case, signedness is determined through if and else
+                # In this case, we write a C++ switch statement to determine which version of multiply to use
+                my $lhs_lookup_ref_node = $lookup->{$lhs}->{ref};
+                my $rhs_lookup_ref_node = $lookup->{$rhs}->{ref};
+                my $lhs_lookup_var_node = $lookup->{$lhs}->{var};
+                my $rhs_lookup_var_node = $lookup->{$rhs}->{var};
+                if (exists $lhs_lookup_var_node->{attributes}->{signedness}) {
+                    $lhs_signedness = $lhs_lookup_var_node->{attributes}->{signedness};
+                }
+                elsif (exists $lhs_lookup_var_node->{attributes}->{ite_signedness}) {
+                    $lhs_signedness = ParserConst::ITE_SIGNEDNESS;
+                }
+                if (exists $rhs_lookup_var_node->{attributes}->{signedness}) {
+                    $rhs_signedness = $rhs_lookup_var_node->{signedness};
+                }
+                elsif (exists $rhs_lookup_var_node->{attributes}->{ite_signedness}) {
+                    $rhs_signedness = ParserConst::ITE_SIGNEDNESS;
+                }
+
+                my $lhs_cond = $lhs_signedness == ParserConst::ITE_SIGNEDNESS
+                ? $lhs_lookup_ref_node->{children}->[0] : ASTNode->new_value_node($lhs_signedness);
+                my $rhs_cond = $rhs_signedness == ParserConst::ITE_SIGNEDNESS
+                ? $rhs_lookup_ref_node->{children}->[0] : ASTNode->new_value_node($rhs_signedness);
+                print_mul_op($lhs_node, $rhs_node, $lhs_cond, $rhs_cond, $curr_set, $lookup, $indent_lvl);
+
+            }
+            # Not enough evidence to determine which version of multiplication to use
+            # The default in SAIL is signed multiply
+            #else {
+            #print_func("ops->signedMultiply", $func_args, $curr_set, $lookup, $indent_lvl);
+                #}
+        }
+        elsif ($func_op == ASTType::OP_NEG) {
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->negate", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
         }
         elsif ($func_op == ASTType::OP_IF_THEN_ELSE) {
             print_func("ops->ite", $func_args, $curr_set, $lookup, $indent_lvl);
@@ -239,22 +606,107 @@ sub print_ast {
             print_func("ops->extract", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         elsif ($func_op == ASTType::OP_SHIFT_LEFT) {
-            print_func("ops->shiftLeft", $func_args, $curr_set, $lookup, $indent_lvl);
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->shiftLeft", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
         }
         elsif ($func_op == ASTType::OP_SHIFT_RIGHT) {
-            print_func("ops->shiftRight", $func_args, $curr_set, $lookup, $indent_lvl);
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->shiftRight", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
         }
         elsif ($func_op == ASTType::OP_SHIFT_RIGHT_ARITH) {
-            print_func("ops->shiftRightArithmetic", $func_args, $curr_set, $lookup, $indent_lvl);
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->shiftRightArithmetic", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
         }
         elsif ($func_op == ASTType::OP_BITWISE_AND) {
-            print_func("ops->and_", $func_args, $curr_set, $lookup, $indent_lvl);
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->and_", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
         }
         elsif ($func_op == ASTType::OP_BITWISE_OR) {
-            print_func("ops->or_", $func_args, $curr_set, $lookup, $indent_lvl);
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->or_", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
         }
         elsif ($func_op == ASTType::OP_BITWISE_XOR) {
-            print_func("ops->xor_", $func_args, $curr_set, $lookup, $indent_lvl);
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->xor_", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
+        }
+        elsif ($func_op == ASTType::OP_BITWISE_NOT) {
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print_func("ops->invert", $func_args, $curr_set, $lookup, $indent_lvl);
+            }
+        }
+        elsif ($func_op == ASTType::OP_BOOL_AND) {
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print "ops->and_(ops->boolean_(";
+                print_ast($func_args->[0]);
+                print "), ops->boolean_(";
+                print_ast($func_args->[1]);
+                print "))";
+            }
+        }
+        elsif ($func_op == ASTType::OP_BOOL_OR) {
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print "ops->or_(ops->boolean_(";
+                print_ast($func_args->[0]);
+                print "), ops->boolean_(";
+                print_ast($func_args->[1]);
+                print "))";
+            }
+        }
+        elsif ($func_op == ASTType::OP_BOOL_NOT) {
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                print "ops->invert(ops->boolean_(";
+                print_ast($func_args->[0]);
+                print "))";
+            }
+        }
+        elsif ($func_op == ASTType::OP_TO_BOOL) {
+            print_func("ops->ite", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         elsif ($func_op == ASTType::OP_IS_EQUAL) {
             print_func("ops->isEqual", $func_args, $curr_set, $lookup, $indent_lvl);
@@ -303,67 +755,124 @@ sub print_ast {
             print "(@{[IS_UNSIGNED_VAR]} ? d->SignExtend($target, @{[XLENBITS]}) : d->ZeroExtend($target, @{[XLENBITS]}))";
         }
     }
-    elsif ($ast_type == ASTType::EXP_BLOCK) {
-        my @children_ast = @{$ast->{children}};
-        for my $i (0 .. $#children_ast) {
-            my $child_ast = $children_ast[$i];
-            print_ast($child_ast, $curr_set, $lookup, $indent_lvl);
-            print ";\n" if $i != $#children_ast;
+    elsif ($ast->is_block_node()) {
+        my $children_node = $ast->{children};
+        for my $i (0 .. $#$children_node) {
+            my $child_node = $children_node->[$i];
+            print_ast($child_node, $curr_set, $lookup, $indent_lvl);
+            print ";\n" if $i != $#$children_node;
         }
     }
-    elsif ($ast_type == ASTType::EXP_MATCH) {
+    elsif ($ast->is_match_node()) {
         my $key = $ast->{value}->{value};
         my $match_cases = $ast->{children};
-        print_switch($key, $match_cases, $curr_set, $lookup, $indent_lvl);
+        print_switch($key, TEMP_VAR, $match_cases, $curr_set, $lookup, $indent_lvl);
     }
-    elsif ($ast_type == ASTType::EXP_ASSIGN) {
-        my $id = $ast->{value}->{value};
-        my @child_ast = @{$ast->{children}};
-        my @siblings_ast = @{$ast->{siblings}};
-        if ($child_ast[0]->{type} == ASTType::EXP_MATCH) {
-            print_indent("BaseSemantics::SValuePtr $id;\n", $indent_lvl);
-            print_ast($child_ast[0], $curr_set, $lookup, $indent_lvl);
+    elsif ($ast->is_assign_node()) {
+        my $id_node = $ast->{value};
+        my @child_node = @{$ast->{children}};
+        # Signedness determination
+        # Signedness can be determined if SAIL calls signed() or unsigned()
+        # In the AST, if a function calls signed() or unsigned(),
+        # The result AST will have a "signedness" attribute with value set to 0 or 1
+        if ($child_node[0]->{type} == ASTType::EXP_VAR) {
+            my $signedness = $child_node[0]->{attributes}->{"signedness"};
+            $ast->{value}->append_attribute("signedness", $signedness);
+        }
+        elsif ($child_node[0]->{type} == ASTType::EXP_FUNC && $child_node[0]->{value} == ASTType::OP_IF_THEN_ELSE) {
+            $ast->{value}->append_attribute("ite_signedness", 1);
+        }
+
+        # The expression is foo = match(...) { ... }
+        # C++ does not accept auto foo = switch(...) { ... }
+        # We need to declare foo first, then have a switch statement that assigns foo to its corresponding value
+        if ($child_node[0]->{type} == ASTType::EXP_MATCH) {
+            print_declare($id_node->{value}, $indent_lvl);
+            my $key = $child_node[0]->{value}->{value};
+            my $match_cases = $child_node[0]->{children};
+            print_switch($key, $id_node->{value}, $match_cases, $curr_set, $lookup, $indent_lvl);
         }
         else {
-            if (exists $lookup->{$id}) {
-                print_indent("$id = ", $indent_lvl);
+            print_assign($id_node, $child_node[0], $curr_set, $lookup, $indent_lvl);
+        }
+    }
+    elsif ($ast->is_return_node()) {
+        print_indent("return;\n", $indent_lvl);
+    }
+    elsif ($ast->is_convert_node()) {
+        my $conv_insn = $ast->{value}->{insn};
+        my $conv_type = $ast->{value}->{type};
+        if ($conv_insn =~ /^LOAD$/) {
+            my $is_unsigned = ($ArgsXlat::conv_args_tuple->[0]->[3]->{"E_lit"}->[0]) eq "L_true";
+            my $width_bytes = $ArgsXlat::conv_args_tuple->[0]->[4]->{"E_lit"}->[0]->{"L_num"};
+            if (!$is_unsigned) {
+                if ($width_bytes == "1") {
+                    $conv_insn = "LB";
+                }
+                elsif ($width_bytes eq "2") {
+                    $conv_insn = "LH";
+                }
+                elsif ($width_bytes eq "4") {
+                    $conv_insn = "LW";
+                }
+                elsif ($width_bytes eq "8") {
+                    $conv_insn = "LD";
+                }
             }
             else {
-                print_indent("BaseSemantics::SValuePtr $id = ", $indent_lvl);
+                if ($width_bytes eq "1") {
+                    $conv_insn = "LBU";
+                }
+                elsif ($width_bytes eq "2") {
+                    $conv_insn = "LHU";
+                }
+                elsif ($width_bytes eq "4") {
+                    $conv_insn = "LWU";
+                }
             }
-            print_ast($child_ast[0], $curr_set, $lookup, $indent_lvl);
-            print ";\n";
-            $lookup->{$id} = $child_ast[0];
         }
-        for my $i (0 .. $#siblings_ast) {
-            my $sibling_ast = $siblings_ast[$i];
-            print_ast($sibling_ast, $curr_set, $lookup, $indent_lvl);
+        elsif ($conv_insn =~ /STORE/) {
+            my $width_bytes = $ArgXlat::conv_args_tuple->[0]->[3]->{"E_lit"}->[0]->{"L_num"};
+            if ($width_bytes eq "1") {
+                $conv_insn = "SB";
+            }
+            elsif ($width_bytes eq "2") {
+                $conv_insn = "SH";
+            }
+            elsif ($width_bytes eq "4") {
+                $conv_insn = "SW";
+            }
+            elsif ($width_bytes eq "8") {
+                $conv_insn = "SD";
+            }
         }
+        my $orig_insn_mnemonic = "\"$conv_insn\"";
+        my $orig_rose_insn = "rose_riscv64_op_$conv_insn";
+
+        print_indent("SgAsmRiscv64Instruction new_insn{0, $orig_insn_mnemonic, $orig_rose_insn};\n", 2);
+        print_indent("auto conv = Riscv64::IP_$conv_type\{\};\n", 2);
+        print_indent("conv.p(d, ops, &new_insn, new_args, raw);\n", 2);
     }
-    elsif ($ast_type == ASTType::EXP_MEM_READ) {
-        my $id = $ast->{value}->[0];
-        my $target = $ast->{value}->[1];
-        # Dyninst combines read register and offset into the effective address
-        # This is different from how SAIL handles memory read:
-        # SAIL use the function vmem_read(rs1, offset, width, Read(Data), al, rl, res)
-        # Here, let's just read the effective address directly from the argument
-        # So that we don't need to deconstruct the argument and rebuild it
-        my $arg_idx = $ArgXlat::sail_rose_args_map{$curr_set}->{$id};
-        print "d->effectiveAddress(args[$arg_idx])";
+    elsif ($ast->is_ternary_node()) {
+        print "((";
+        print_ast($ast->{value});
+        print ") ? (";
+        print_ast($ast->{children}->[0]);
+        print ") : (";
+        print_ast($ast->{children}->[1]);
+        print "))";
     }
-    elsif ($ast_type == ASTType::EXP_MEM_WRITE) {
-        my $id = $ast->{value}->[0];
-        my $target = $ast->{value}->[1];
-        my $write_data = $ast->{value}->[2];
-        # Dyninst combines write register and offset into the effective address
-        # This is different from how SAIL handles memory write
-        # SAIL use the function vmem_write(rs1, offset, width, write_data, Write(Data), al, rl, res)
-        # Here, let's just read the effective address directly from the argument
-        # So that we don't need to deconstruct the argument and rebuild it
-        my $arg_idx = $ArgXlat::sail_rose_args_map{$curr_set}->{$id};
-        print "d->effectiveAddress(args[$arg_idx]);\n";
-        print_indent("", $indent_lvl);
-        print "d->writeMemory($target, @{[WIDTH_BYTES_VAR]}, $write_data)";
+    elsif ($ast->is_field_node()) {
+        print $ast->{value}->{var};
+        print "_";
+        print $ast->{value}->{field};
+    }
+
+    # Finally, handle all sibling nodes
+    my $siblings_node = $ast->{siblings};
+    for my $i (0 .. $#$siblings_node) {
+        my $sibling_node = $siblings_node->[$i];
+        print_ast($sibling_node, $curr_set, $lookup, $indent_lvl);
     }
 }
 
@@ -428,5 +937,6 @@ sub print_store_rose_code {
         }
 EOF
 }
+
 
 1;
