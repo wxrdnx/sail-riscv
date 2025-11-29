@@ -157,13 +157,13 @@ sub do_exp {
                 my $exp_node = $self->do_exp($exp_ast, $curr_set);
                 return ASTNode->new_func_node(ASTType::OP_NEG, [$exp_node]);
             }
-            elsif ($function_name =~ /add_(bits|vec|atom)/) {
+            elsif ($function_name =~ /^add_(bits|vec|atom)$/) {
                 my ($exp1_ast, $exp2_ast) = @{$exps_ast};
                 my $exp1_node = $self->do_exp($exp1_ast, $curr_set);
                 my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
                 return ASTNode->new_func_node(ASTType::OP_ADD, [$exp1_node, $exp2_node]);
             }
-            elsif ($function_name =~ /sub_(bits|vec|atom)/) {
+            elsif ($function_name =~ /^sub_(bits|vec|atom)$/) {
                 my ($exp1_ast, $exp2_ast) = @{$exps_ast};
                 my $exp1_node = $self->do_exp($exp1_ast, $curr_set);
                 my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
@@ -175,13 +175,13 @@ sub do_exp {
                 my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
                 return ASTNode->new_func_node(ASTType::OP_MUL, [$exp1_node, $exp2_node]);
             }
-            elsif ($function_name eq "quot_round_zero") {
+            elsif ($function_name =~ /^quot(_positive)?_round_zero$/) {
                 my ($exp1_ast, $exp2_ast) = @{$exps_ast};
                 my $exp1_node = $self->do_exp($exp1_ast, $curr_set);
                 my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
                 return ASTNode->new_func_node(ASTType::OP_DIV_QUOT, [$exp1_node, $exp2_node]);
             }
-            elsif ($function_name eq "rem_round_zero") {
+            elsif ($function_name =~ /^rem(_positive)?_round_zero$/) {
                 my ($exp1_ast, $exp2_ast) = @{$exps_ast};
                 my $exp1_node = $self->do_exp($exp1_ast, $curr_set);
                 my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
@@ -205,7 +205,7 @@ sub do_exp {
                 my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
                 return ASTNode->new_func_node(ASTType::OP_SHIFT_RIGHT_ARITH, [$exp1_node, $exp2_node]);
             }
-            elsif ($function_name =~ "and_vec") {
+            elsif ($function_name eq "and_vec") {
                 my ($exp1_ast, $exp2_ast) = @{$exps_ast};
                 my $exp1_node = $self->do_exp($exp1_ast, $curr_set);
                 my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
@@ -226,13 +226,13 @@ sub do_exp {
 
                 return ASTNode->new_func_node(ASTType::OP_BITWISE_XOR, [$exp1_node, $exp2_node]);
             }
-            elsif ($function_name eq "not_bool") {
+            elsif ($function_name eq "not_vec") {
                 my ($exp_ast) = @{$exps_ast};
                 my $exp_node = $self->do_exp($exp_ast, $curr_set);
 
                 return ASTNode->new_func_node(ASTType::OP_BITWISE_NOT, [$exp_node]);
             }
-            elsif ($function_name =~ "and_bool") {
+            elsif ($function_name eq "and_bool") {
                 my ($exp1_ast, $exp2_ast) = @{$exps_ast};
                 my $exp1_node = $self->do_exp($exp1_ast, $curr_set);
                 my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
@@ -246,12 +246,11 @@ sub do_exp {
 
                 return ASTNode->new_func_node(ASTType::OP_BOOL_OR, [$exp1_node, $exp2_node]);
             }
-            elsif ($function_name eq "not_bool") {
-                my ($exp1_ast, $exp2_ast) = @{$exps_ast};
-                my $exp1_node = $self->do_exp($exp1_ast, $curr_set);
-                my $exp2_node = $self->do_exp($exp2_ast, $curr_set);
+            elsif ($function_name =~ /^not(|_bool)$/) {
+                my ($exp_ast) = @{$exps_ast};
+                my $exp_node = $self->do_exp($exp_ast, $curr_set);
 
-                return ASTNode->new_func_node(ASTType::OP_BOOL_NOT, [$exp1_node, $exp2_node]);
+                return ASTNode->new_func_node(ASTType::OP_BOOL_NOT, [$exp_node]);
             }
             elsif ($function_name eq "bool_to_bits") {
                 # In C++ ROSE, bool is the same as int, so do nothing
@@ -269,13 +268,13 @@ sub do_exp {
             elsif ($function_name eq "zeros") {
                 return ASTNode->new_value_node(0);
             }
-            elsif ($function_name =~ /eq_(bits|int)/) {
+            elsif ($function_name =~ /^eq_(bits|int)$/) {
                 my ($exp1_ast, $exp2_ast) = @{$exps_ast};
                 my $exp1 = $self->do_exp($exp1_ast, $curr_set);
                 my $exp2 = $self->do_exp($exp2_ast, $curr_set);
                 return ASTNode->new_func_node(ASTType::OP_IS_EQUAL, [$exp1, $exp2]);
             }
-            elsif ($function_name =~ /neq_(bits|int)/) {
+            elsif ($function_name =~ /^neq_(bits|int)$/) {
                 my ($exp1_ast, $exp2_ast) = @{$exps_ast};
                 my $exp1 = $self->do_exp($exp1_ast, $curr_set);
                 my $exp2 = $self->do_exp($exp2_ast, $curr_set);

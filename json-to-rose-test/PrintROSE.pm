@@ -235,6 +235,56 @@ sub print_mul_op {
     }
 }
 
+sub print_div_quot_op {
+    my ($lhs, $rhs, $cond, $curr_set, $lookup, $indent_lvl) = @_;
+    if (!$cond->is_value_node()) {
+        print "(";
+        print_ast($cond, $curr_set, $lookup, $indent_lvl + 1);
+        print ") ? (";
+        # Signed x Signed
+        print_func("ops->signedDivide", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        print ") : (";
+        # Unsigned x Unsigned
+        print_func("ops->unsignedDivide", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        print ")";
+    }
+    else {
+        my $signedness = $cond->{value};
+        if ($signedness) {
+            # Signed x Signed
+            print_func("ops->signedDivide", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        else {
+            print_func("ops->unsignedDivide", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+    }
+}
+
+sub print_div_rem_op {
+    my ($lhs, $rhs, $cond, $curr_set, $lookup, $indent_lvl) = @_;
+    if (!$cond->is_value_node()) {
+        print "(";
+        print_ast($cond, $curr_set, $lookup, $indent_lvl + 1);
+        print ") ? (";
+        # Signed x Signed
+        print_func("ops->signedModulo", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        print ") : (";
+        # Unsigned x Unsigned
+        print_func("ops->unsignedModulo", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        print ")";
+    }
+    else {
+        my $signedness = $cond->{value};
+        if ($signedness) {
+            # Signed x Signed
+            print_func("ops->signedModulo", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+        else {
+            print_func("ops->unsignedModulo", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
+        }
+    }
+}
+
 sub try_const_fold {
     my ($curr_node) = @_;
     if ($curr_node->is_value_node()) {
@@ -286,6 +336,17 @@ sub try_const_fold {
                 return { ok => 0 };
             }
             return { ok => 1, value => $lhs_result->{value} / $rhs_result->{value}};
+        }
+        elsif ($func_op == ASTType::OP_DIV_REM) {
+            my $lhs_result = try_const_fold($func_args->[0]);
+            if (!$lhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            my $rhs_result = try_const_fold($func_args->[1]);
+            if (!$rhs_result->{ok}) {
+                return { ok => 0 };
+            }
+            return { ok => 1, value => $lhs_result->{value} % $rhs_result->{value}};
         }
         elsif ($func_op == ASTType::OP_NEG) {
             my $operand_result = try_const_fold($func_args->[0]);
@@ -389,7 +450,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} || $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_BITWISE_NOT) {
+        elsif ($func_op == ASTType::OP_BOOL_NOT) {
             my $operand_result = try_const_fold($func_args->[0]);
             if (!$operand_result->{ok}) {
                 return { ok => 0 };
@@ -549,17 +610,17 @@ sub print_ast {
             else {
                 my $lhs_node = $func_args->[0];
                 my $rhs_node = $func_args->[1];
-                my $lhs = $lhs_node->{value};
-                my $rhs = $rhs_node->{value};
+                # In ROSE, multiplication is split into signedMultiply, unsignedMultiply, and signedUnsignedMultiply
                 # Determining which version of multiplication to apply is painful
-                # In SAIL, multiplication is split into signedMultiply, unsignedMultiply, and signedUnsignedMultiply
-                # Here, we look for the following pattern to determine which multiply to use:
+                # Here, we look for signedness attributes to determine which version of multiply to use
                 # The default in SAIL is signed multiply
                 my $lhs_signedness = 1;
                 my $rhs_signedness = 1;
 
                 # First case, signedness is determined through if and else
                 # In this case, we write a C++ switch statement to determine which version of multiply to use
+                my $lhs = $lhs_node->{value};
+                my $rhs = $rhs_node->{value};
                 my $lhs_lookup_ref_node = $lookup->{$lhs}->{ref};
                 my $rhs_lookup_ref_node = $lookup->{$rhs}->{ref};
                 my $lhs_lookup_var_node = $lookup->{$lhs}->{var};
@@ -577,11 +638,138 @@ sub print_ast {
                     $rhs_signedness = ParserConst::ITE_SIGNEDNESS;
                 }
 
-                my $lhs_cond = $lhs_signedness == ParserConst::ITE_SIGNEDNESS
-                ? $lhs_lookup_ref_node->{children}->[0] : ASTNode->new_value_node($lhs_signedness);
-                my $rhs_cond = $rhs_signedness == ParserConst::ITE_SIGNEDNESS
-                ? $rhs_lookup_ref_node->{children}->[0] : ASTNode->new_value_node($rhs_signedness);
+                my $lhs_cond;
+                if ($lhs_signedness == ParserConst::ITE_SIGNEDNESS) {
+                    if ($lhs_lookup_ref_node->is_func_node()) {
+                        $lhs_cond = $lhs_lookup_ref_node->{children}->[0];
+                    }
+                    elsif ($lhs_lookup_ref_node->is_ternary_node()) {
+                        $lhs_cond = $lhs_lookup_ref_node->{value};
+                    }
+                    else {
+                        $lhs_cond = ASTNode->new_value_node($lhs_signedness);
+                    }
+                }
+                else {
+                    $lhs_cond = ASTNode->new_value_node($lhs_signedness);
+                }
+                my $rhs_cond;
+                if ($rhs_signedness == ParserConst::ITE_SIGNEDNESS) {
+                    if ($rhs_lookup_ref_node->is_func_node()) {
+                        $rhs_cond = $rhs_lookup_ref_node->{children}->[0];
+                    }
+                    elsif ($rhs_lookup_ref_node->is_ternary_node()) {
+                        $rhs_cond = $rhs_lookup_ref_node->{value};
+                    }
+                    else {
+                        $rhs_cond = ASTNode->new_value_node($rhs_signedness);
+                    }
+                }
+                else {
+                    $rhs_cond = ASTNode->new_value_node($rhs_signedness);
+                }
+
                 print_mul_op($lhs_node, $rhs_node, $lhs_cond, $rhs_cond, $curr_set, $lookup, $indent_lvl);
+
+            }
+            # Not enough evidence to determine which version of multiplication to use
+            # The default in SAIL is signed multiply
+            #else {
+            #print_func("ops->signedMultiply", $func_args, $curr_set, $lookup, $indent_lvl);
+                #}
+        }
+        elsif ($func_op == ASTType::OP_DIV_QUOT) {
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                my $lhs_node = $func_args->[0];
+                my $rhs_node = $func_args->[1];
+
+                # In ROSE, division is split into signedDivide and unsignedDivide
+
+                # The default in SAIL is signed divide
+                my $signedness = 1;
+
+                # Determining which version of division to apply is painful
+                # Here, we look for signedness attributes to determine which version of division to use
+                my $lhs_value = $lhs_node->{value};
+                my $lhs_lookup_ref_node = $lookup->{$lhs_value}->{ref};
+                my $lhs_lookup_var_node = $lookup->{$lhs_value}->{var};
+                if (exists $lhs_lookup_var_node->{attributes}->{signedness}) {
+                    $signedness = $lhs_lookup_var_node->{attributes}->{signedness};
+                }
+                elsif (exists $lhs_lookup_var_node->{attributes}->{ite_signedness}) {
+                    $signedness = ParserConst::ITE_SIGNEDNESS;
+                }
+
+                my $cond;
+                if ($signedness == ParserConst::ITE_SIGNEDNESS) {
+                    if ($lhs_lookup_ref_node->is_func_node()) {
+                        $cond = $lhs_lookup_ref_node->{children}->[0];
+                    }
+                    elsif ($lhs_lookup_ref_node->is_ternary_node()) {
+                        $cond = $lhs_lookup_ref_node->{value};
+                    }
+                    else {
+                        $cond = ASTNode->new_value_node($signedness);
+                    }
+                }
+                else {
+                    $cond = ASTNode->new_value_node($signedness);
+                }
+                print_div_quot_op($lhs_node, $rhs_node, $cond, $curr_set, $lookup, $indent_lvl);
+
+            }
+            # Not enough evidence to determine which version of multiplication to use
+            # The default in SAIL is signed multiply
+            #else {
+            #print_func("ops->signedMultiply", $func_args, $curr_set, $lookup, $indent_lvl);
+                #}
+        }
+        elsif ($func_op == ASTType::OP_DIV_REM) {
+            my $const_fold_result = try_const_fold($ast);
+            if ($const_fold_result->{ok}) {
+                print $const_fold_result->{value};
+            }
+            else {
+                my $lhs_node = $func_args->[0];
+                my $rhs_node = $func_args->[1];
+
+                # In ROSE, division is split into signedDivide and unsignedDivide
+
+                # The default in SAIL is signed divide
+                my $signedness = 1;
+
+                # Determining which version of division to apply is painful
+                # Here, we look for signedness attributes to determine which version of division to use
+                my $lhs_value = $lhs_node->{value};
+                my $lhs_lookup_ref_node = $lookup->{$lhs_value}->{ref};
+                my $lhs_lookup_var_node = $lookup->{$lhs_value}->{var};
+                if (exists $lhs_lookup_var_node->{attributes}->{signedness}) {
+                    $signedness = $lhs_lookup_var_node->{attributes}->{signedness};
+                }
+                elsif (exists $lhs_lookup_var_node->{attributes}->{ite_signedness}) {
+                    $signedness = ParserConst::ITE_SIGNEDNESS;
+                }
+
+                my $cond;
+                if ($signedness == ParserConst::ITE_SIGNEDNESS) {
+                    if ($lhs_lookup_ref_node->is_func_node()) {
+                        $cond = $lhs_lookup_ref_node->{children}->[0];
+                    }
+                    elsif ($lhs_lookup_ref_node->is_ternary_node()) {
+                        $cond = $lhs_lookup_ref_node->{value};
+                    }
+                    else {
+                        $cond = ASTNode->new_value_node($signedness);
+                    }
+                }
+                else {
+                    $cond = ASTNode->new_value_node($signedness);
+                }
+                print_div_rem_op($lhs_node, $rhs_node, $cond, $curr_set, $lookup, $indent_lvl);
 
             }
             # Not enough evidence to determine which version of multiplication to use
@@ -770,30 +958,39 @@ sub print_ast {
     }
     elsif ($ast->is_assign_node()) {
         my $id_node = $ast->{value};
-        my @child_node = @{$ast->{children}};
+        my $child_node = $ast->{children};
         # Signedness determination
         # Signedness can be determined if SAIL calls signed() or unsigned()
         # In the AST, if a function calls signed() or unsigned(),
         # The result AST will have a "signedness" attribute with value set to 0 or 1
-        if ($child_node[0]->{type} == ASTType::EXP_VAR) {
-            my $signedness = $child_node[0]->{attributes}->{"signedness"};
+        if ($child_node->[0]->is_var_node()) {
+            my $signedness = $child_node->[0]->{attributes}->{signedness};
             $ast->{value}->append_attribute("signedness", $signedness);
         }
-        elsif ($child_node[0]->{type} == ASTType::EXP_FUNC && $child_node[0]->{value} == ASTType::OP_IF_THEN_ELSE) {
+        elsif ($child_node->[0]->is_ternary_node()) {
+            my $cond_node = $child_node->[0]->{value};
+            if ($cond_node->is_id_node()) {
+                my $cond_value = $cond_node->{value};
+                if ($cond_value eq ParserConst::IS_UNSIGNED_VAR) {
+                    $ast->{value}->append_attribute("ite_signedness", 1);
+                }
+            }
+        }
+        elsif ($child_node->[0]->is_func_node() && $child_node->[0]->{value} == ASTType::OP_IF_THEN_ELSE) {
             $ast->{value}->append_attribute("ite_signedness", 1);
         }
 
         # The expression is foo = match(...) { ... }
         # C++ does not accept auto foo = switch(...) { ... }
         # We need to declare foo first, then have a switch statement that assigns foo to its corresponding value
-        if ($child_node[0]->{type} == ASTType::EXP_MATCH) {
+        if ($child_node->[0]->is_match_node()) {
             print_declare($id_node->{value}, $indent_lvl);
-            my $key = $child_node[0]->{value}->{value};
-            my $match_cases = $child_node[0]->{children};
+            my $key = $child_node->[0]->{value}->{value};
+            my $match_cases = $child_node->[0]->{children};
             print_switch($key, $id_node->{value}, $match_cases, $curr_set, $lookup, $indent_lvl);
         }
         else {
-            print_assign($id_node, $child_node[0], $curr_set, $lookup, $indent_lvl);
+            print_assign($id_node, $child_node->[0], $curr_set, $lookup, $indent_lvl);
         }
     }
     elsif ($ast->is_return_node()) {
