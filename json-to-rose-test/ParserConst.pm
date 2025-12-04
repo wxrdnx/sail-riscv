@@ -5,10 +5,15 @@ use warnings;
 use Exporter 'import';
 our @EXPORT_OK = qw(
     $riscv_subsets
+    $riscv_exts
     XLENBITS
+    LOG2_XLENBITS
+    XLEN_VAR
+    LOG2_XLEN_VAR
     INDENT
     TEMP_VAR
     IS_UNSIGNED_VAR
+    SIGNEDNESS_ATTR
     ITE_SIGNEDNESS
     WIDTH_BYTES_VAR
 );
@@ -16,12 +21,15 @@ our @EXPORT_OK = qw(
 use Set::Scalar;
 
 use constant {
-    XLENBITS => 64
+    XLENBITS => 64,
+    LOG2_XLENBITS => 6,
 };
 
 use constant {
     INDENT => 4,
     TEMP_VAR => "tmp",
+    XLEN_VAR => "xlen",
+    LOG2_XLEN_VAR => "log2_xlen",
     IS_UNSIGNED_VAR => "is_unsigned",
     WIDTH_BYTES_VAR => "width",
     SIGNEDNESS_ATTR => "signedness",
@@ -32,6 +40,7 @@ use constant {
 # We are interested in the following riscv instruction subsets
 #
 our $riscv_subsets = Set::Scalar->new(
+    "CLMUL",
     #"UTYPE",
     #"JAL",
     #"BTYPE",
@@ -86,5 +95,15 @@ our $riscv_subsets = Set::Scalar->new(
     #"C_MV",
     #"C_ADD",
     );
+
+our $riscv_exts = Set::Scalar->new(
+    "Ext_M",
+    "Ext_A",
+    "Ext_F",
+    "Ext_D",
+    "Ext_Zca",
+    "Ext_Zcf",
+    "Ext_Zcd",
+);
 
 1;

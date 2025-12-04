@@ -7,6 +7,7 @@ use FindBin;
 
 use lib "$FindBin::Bin";
 use ASTType;
+use ParserConst;
 use Data::Dumper;
 
 our @EXPORT_OK = qw(new);
@@ -14,7 +15,7 @@ our @EXPORT_OK = qw(new);
 sub new {
     my ($class, %args) = @_;
     my $self = {
-        type       => $args{type} // ASTType::NULL,
+        type       => $args{type} // ASTType::LIT_NULL,
         value      => $args{value} // undef,
         attributes => $args{attributes} // {},
         children   => $args{children} // [],
@@ -25,7 +26,7 @@ sub new {
 
 sub new_null_node {
     my ($class) = @_;
-    return $class->new(type => ASTType::NULL);
+    return $class->new(type => ASTType::LIT_NULL);
 }
 
 sub new_value_node {
@@ -48,6 +49,11 @@ sub new_var_node {
     return ASTNode->new(type => ASTType::EXP_VAR, value => $id);
 }
 
+sub new_lit_node {
+    my ($class, $value) = @_;
+    return $class->new(type => ASTType::EXP_LIT, value => $value);
+}
+
 sub new_func_node {
     my ($class, $id, $args) = @_;
     return $class->new(type => ASTType::EXP_FUNC, value => $id, children => $args);
@@ -65,6 +71,11 @@ sub new_wild_node {
 sub new_block_node {
     my ($class, $asts) = @_;
     return $class->new(type => ASTType::EXP_BLOCK, children => $asts);
+}
+
+sub new_for_node {
+    my ($class, $i, $init, $fini, $step, $ord, $block) = @_;
+    return $class->new(type => ASTType::EXP_FOR, value => $i, children => [$init, $fini, $step, $block], attributes => { ord => $ord });
 }
 
 sub new_assign_node {
@@ -107,10 +118,39 @@ sub new_convert_node {
     return $class->new(type => ASTType::EXP_CONVERT, value => { insn => $conv_insn, type => $conv_type});
 }
 
+sub new_exception_node {
+    my ($class) = @_;
+    return $class->new(type => ASTType::EXP_EXCEPTION);
+}
+
+sub new_number_node {
+    my ($class, $value) = @_;
+    return $class->new(type => ASTType::EXP_FUNC, value => ASTType::OP_NUMBER, children => [ASTNode->new_value_node(ParserConst::XLENBITS), ASTNode->new_value_node($value)]);
+}
+
+sub new_bool_node {
+    my ($class, $value) = @_;
+    return $class->new(type => ASTType::EXP_FUNC, value => ASTType::OP_BOOL, children => [ASTNode->new_value_node($value)]);
+}
+
+sub new_ite_node {
+    my ($class, $cond, $if, $else) = @_;
+    return $class->new(type => ASTType::EXP_FUNC, value => ASTType::OP_IF_THEN_ELSE, children => [$cond, $if, $else]);
+}
+
+sub new_vec_index_node {
+    my ($class, $vector, $index) = @_;
+    return $class->new(type => ASTType::EXP_VEC_INDEX, value => $vector, children => [$index]);
+}
+
+sub new_vec_range_node {
+    my ($class, $vector, $start, $end) = @_;
+    return $class->new(type => ASTType::EXP_VEC_RANGE, value => $vector, children => [$start, $end]);
+}
+
 sub is_null_node {
-    $DB::single = 1;
     my ($self) = @_;
-    return $self->{type} == ASTType::NULL;
+    return $self->{type} == ASTType::LIT_NULL;
 }
 
 sub is_value_node {
@@ -126,11 +166,6 @@ sub is_id_node {
 sub is_hex_node {
     my ($self) = @_;
     return $self->{type} == ASTType::LIT_HEX;
-}
-
-sub is_var_node {
-    my ($self) = @_;
-    return $self->{type} == ASTType::EXP_VAR;
 }
 
 sub is_func_node {
@@ -151,6 +186,11 @@ sub is_wild_node {
 sub is_block_node {
     my ($self) = @_;
     return $self->{type} == ASTType::EXP_BLOCK;
+}
+
+sub is_for_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_FOR;
 }
 
 sub is_assign_node {
@@ -191,6 +231,46 @@ sub is_field_node {
 sub is_convert_node {
     my ($self) = @_;
     return $self->{type} == ASTType::EXP_CONVERT;
+}
+
+sub is_exception_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_EXCEPTION;
+}
+
+sub is_number_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_FUNC && $self->{value} == ASTType::OP_NUMBER;
+}
+
+sub is_bool_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_FUNC && $self->{value} == ASTType::OP_BOOL;
+}
+
+sub is_ite_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_FUNC && $self->{value} == ASTType::OP_IF_THEN_ELSE;
+}
+
+sub is_lit_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_LIT;
+}
+
+sub is_var_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_VAR;
+}
+
+sub is_vec_index_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_VEC_INDEX;
+}
+
+sub is_vec_range_node {
+    my ($self) = @_;
+    return $self->{type} == ASTType::EXP_VEC_RANGE;
 }
 
 sub attribute_exists {
