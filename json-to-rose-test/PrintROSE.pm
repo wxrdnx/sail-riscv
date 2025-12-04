@@ -109,7 +109,7 @@ sub print_switch {
 
 sub print_mul_op {
     my ($lhs, $rhs, $lhs_cond, $rhs_cond, $curr_set, $lookup, $indent_lvl) = @_;
-    if (!$lhs_cond->is_value_node() && !$rhs_cond->is_value_node()) {
+    if (!$lhs_cond->is_num_node() && !$rhs_cond->is_num_node()) {
         print "\n";
         # Signed x Signed
         print_indent("", $indent_lvl + 1);
@@ -150,7 +150,7 @@ sub print_mul_op {
         print_func("ops->UnsignedMultiply", [$lhs, $rhs], $curr_set, $lookup, $indent_lvl);
         print ")";
     }
-    elsif (!$lhs_cond->is_value_node()) {
+    elsif (!$lhs_cond->is_num_node()) {
         my $rhs_signedness = $rhs_cond->{value};
 
         print "\n";
@@ -182,7 +182,7 @@ sub print_mul_op {
         }
         print ")";
     }
-    elsif (!$rhs_cond->is_value_node()) {
+    elsif (!$rhs_cond->is_num_node()) {
         my $lhs_signedness = $lhs_cond->{value};
 
         print "\n";
@@ -238,7 +238,7 @@ sub print_mul_op {
 
 sub print_div_quot_op {
     my ($lhs, $rhs, $cond, $curr_set, $lookup, $indent_lvl) = @_;
-    if (!$cond->is_value_node()) {
+    if (!$cond->is_num_node()) {
         print "(";
         print_ast($cond, $curr_set, $lookup, $indent_lvl + 1);
         print ") ? (";
@@ -263,7 +263,7 @@ sub print_div_quot_op {
 
 sub print_div_rem_op {
     my ($lhs, $rhs, $cond, $curr_set, $lookup, $indent_lvl) = @_;
-    if (!$cond->is_value_node()) {
+    if (!$cond->is_num_node()) {
         print "(";
         print_ast($cond, $curr_set, $lookup, $indent_lvl + 1);
         print ") ? (";
@@ -288,13 +288,13 @@ sub print_div_rem_op {
 
 sub try_const_fold {
     my ($curr_node) = @_;
-    if ($curr_node->is_value_node()) {
+    if ($curr_node->is_num_node()) {
         return { ok => 1, value => $curr_node->{value} };
     }
     elsif ($curr_node->is_func_node()) {
         my $func_op = $curr_node->{value};
         my $func_args = $curr_node->{children};
-        if ($func_op == ASTType::OP_ADD) {
+        if ($func_op eq ASTType::OP_ADD) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -305,7 +305,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} + $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_SUB) {
+        elsif ($func_op eq ASTType::OP_SUB) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -316,7 +316,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} - $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_MUL) {
+        elsif ($func_op eq ASTType::OP_MUL) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -327,7 +327,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} * $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_DIV_QUOT) {
+        elsif ($func_op eq ASTType::OP_DIV_QUOT) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -338,7 +338,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} / $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_DIV_REM) {
+        elsif ($func_op eq ASTType::OP_DIV_REM) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -349,14 +349,14 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} % $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_NEG) {
+        elsif ($func_op eq ASTType::OP_NEG) {
             my $operand_result = try_const_fold($func_args->[0]);
             if (!$operand_result->{ok}) {
                 return { ok => 0 };
             }
             return { ok => 1, value => -$operand_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_SHIFT_LEFT) {
+        elsif ($func_op eq ASTType::OP_SHIFT_LEFT) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -367,7 +367,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} << $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_SHIFT_RIGHT) {
+        elsif ($func_op eq ASTType::OP_SHIFT_RIGHT) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -378,7 +378,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => ($lhs_result->{value} & 0xffffffff) >> $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_SHIFT_RIGHT_ARITH) {
+        elsif ($func_op eq ASTType::OP_SHIFT_RIGHT_ARITH) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -389,7 +389,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} >> $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_ROTATE_LEFT) {
+        elsif ($func_op eq ASTType::OP_ROTATE_LEFT) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -402,7 +402,7 @@ sub try_const_fold {
             my $n = $rhs_result->{value};
             return { ok => 1, value => (($x << $n) | ($x >> (XLENBITS - $n))) & ((1 << XLENBITS) - 1)};
         }
-        elsif ($func_op == ASTType::OP_ROTATE_RIGHT) {
+        elsif ($func_op eq ASTType::OP_ROTATE_RIGHT) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -415,7 +415,7 @@ sub try_const_fold {
             my $n = $rhs_result->{value};
             return { ok => 1, value => (($x >> $n) | ($x << (XLENBITS - $n))) & ((1 << XLENBITS) - 1)};
         }
-        elsif ($func_op == ASTType::OP_BITWISE_AND) {
+        elsif ($func_op eq ASTType::OP_BITWISE_AND) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -426,7 +426,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} & $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_BITWISE_OR) {
+        elsif ($func_op eq ASTType::OP_BITWISE_OR) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -437,7 +437,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} | $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_BITWISE_XOR) {
+        elsif ($func_op eq ASTType::OP_BITWISE_XOR) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -448,14 +448,14 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} ^ $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_BITWISE_NOT) {
+        elsif ($func_op eq ASTType::OP_BITWISE_NOT) {
             my $operand_result = try_const_fold($func_args->[0]);
             if (!$operand_result->{ok}) {
                 return { ok => 0 };
             }
             return { ok => 1, value => ~$operand_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_BOOL_AND) {
+        elsif ($func_op eq ASTType::OP_BOOL_AND) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -466,7 +466,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} && $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_BOOL_OR) {
+        elsif ($func_op eq ASTType::OP_BOOL_OR) {
             my $lhs_result = try_const_fold($func_args->[0]);
             if (!$lhs_result->{ok}) {
                 return { ok => 0 };
@@ -477,7 +477,7 @@ sub try_const_fold {
             }
             return { ok => 1, value => $lhs_result->{value} || $rhs_result->{value}};
         }
-        elsif ($func_op == ASTType::OP_BOOL_NOT) {
+        elsif ($func_op eq ASTType::OP_BOOL_NOT) {
             my $operand_result = try_const_fold($func_args->[0]);
             if (!$operand_result->{ok}) {
                 return { ok => 0 };
@@ -559,7 +559,7 @@ sub print_ast {
     if ($ast->is_null_node()) {
         return;
     }
-    elsif ($ast->is_value_node()) {
+    elsif ($ast->is_num_node()) {
         print $ast->{value};
     }
     elsif ($ast->is_id_node() || $ast->is_var_node()) {
@@ -575,35 +575,32 @@ sub print_ast {
         my $func_op = $ast->{value};
         my $func_args = $ast->{children};
 
-        if ($func_op == ASTType::OP_MEM_READ) {
+        if ($func_op eq ASTType::OP_MEM_READ) {
             print_func("d->readMemory", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_MEM_WRITE) {
+        elsif ($func_op eq ASTType::OP_MEM_WRITE) {
             print_indent("", $indent_lvl);
             print_func("d->writeMemory", $func_args, $curr_set, $lookup, $indent_lvl);
             print ";\n";
         }
-        elsif ($func_op == ASTType::OP_EFFECTIVE_ADDRESS) {
+        elsif ($func_op eq ASTType::OP_EFFECTIVE_ADDRESS) {
             print_func("d->effectiveAddress", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         # Handle generic ones
         # Print the function name, "(", arguments, and ")" respectively
-        elsif ($func_op == ASTType::OP_SIGN_EXTEND) {
+        elsif ($func_op eq ASTType::OP_SIGN_EXTEND) {
             print_func("d->SignExtend", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_ZERO_EXTEND) {
+        elsif ($func_op eq ASTType::OP_ZERO_EXTEND) {
             print_func("d->ZeroExtend", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_READ) {
-
-        }
-        elsif ($func_op == ASTType::OP_READ_REG) {
+        elsif ($func_op eq ASTType::OP_READ_REG) {
             print_func("d->read", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_READ_IMM) {
+        elsif ($func_op eq ASTType::OP_READ_IMM) {
             print_func("d->read", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_WRITE_REG) {
+        elsif ($func_op eq ASTType::OP_WRITE_REG) {
             # Write register will be in its own line, so indent
             if ($func_args->[1]->is_match_node()) {
                 # We need to use temporary variable for switch because in C++
@@ -635,16 +632,16 @@ sub print_ast {
                 }
             }
         }
-        elsif ($func_op == ASTType::OP_CONCAT) {
+        elsif ($func_op eq ASTType::OP_CONCAT) {
             print_func("ops->concat", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_NUMBER) {
+        elsif ($func_op eq ASTType::OP_NUMBER) {
             print_func("ops->number_", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_BOOL) {
+        elsif ($func_op eq ASTType::OP_BOOL) {
             print_func("ops->boolean_", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_ADD) {
+        elsif ($func_op eq ASTType::OP_ADD) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -653,7 +650,7 @@ sub print_ast {
                 print_func("ops->add", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_SUB) {
+        elsif ($func_op eq ASTType::OP_SUB) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -662,7 +659,7 @@ sub print_ast {
                 print_func("ops->subtract", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_MUL) {
+        elsif ($func_op eq ASTType::OP_MUL) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -707,11 +704,11 @@ sub print_ast {
                         $lhs_cond = $lhs_lookup_ref_node->{value};
                     }
                     else {
-                        $lhs_cond = ASTNode->new_value_node($lhs_signedness);
+                        $lhs_cond = ASTNode->new_num_node($lhs_signedness);
                     }
                 }
                 else {
-                    $lhs_cond = ASTNode->new_value_node($lhs_signedness);
+                    $lhs_cond = ASTNode->new_num_node($lhs_signedness);
                 }
                 my $rhs_cond;
                 if ($rhs_signedness == ParserConst::ITE_SIGNEDNESS) {
@@ -722,11 +719,11 @@ sub print_ast {
                         $rhs_cond = $rhs_lookup_ref_node->{value};
                     }
                     else {
-                        $rhs_cond = ASTNode->new_value_node($rhs_signedness);
+                        $rhs_cond = ASTNode->new_num_node($rhs_signedness);
                     }
                 }
                 else {
-                    $rhs_cond = ASTNode->new_value_node($rhs_signedness);
+                    $rhs_cond = ASTNode->new_num_node($rhs_signedness);
                 }
 
                 print_mul_op($lhs_node, $rhs_node, $lhs_cond, $rhs_cond, $curr_set, $lookup, $indent_lvl);
@@ -738,7 +735,7 @@ sub print_ast {
             #print_func("ops->signedMultiply", $func_args, $curr_set, $lookup, $indent_lvl);
                 #}
         }
-        elsif ($func_op == ASTType::OP_DIV_QUOT) {
+        elsif ($func_op eq ASTType::OP_DIV_QUOT) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -773,11 +770,11 @@ sub print_ast {
                         $cond = $lhs_lookup_ref_node->{value};
                     }
                     else {
-                        $cond = ASTNode->new_value_node($signedness);
+                        $cond = ASTNode->new_num_node($signedness);
                     }
                 }
                 else {
-                    $cond = ASTNode->new_value_node($signedness);
+                    $cond = ASTNode->new_num_node($signedness);
                 }
                 print_div_quot_op($lhs_node, $rhs_node, $cond, $curr_set, $lookup, $indent_lvl);
 
@@ -788,7 +785,7 @@ sub print_ast {
             #print_func("ops->signedMultiply", $func_args, $curr_set, $lookup, $indent_lvl);
                 #}
         }
-        elsif ($func_op == ASTType::OP_DIV_REM) {
+        elsif ($func_op eq ASTType::OP_DIV_REM) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -823,11 +820,11 @@ sub print_ast {
                         $cond = $lhs_lookup_ref_node->{value};
                     }
                     else {
-                        $cond = ASTNode->new_value_node($signedness);
+                        $cond = ASTNode->new_num_node($signedness);
                     }
                 }
                 else {
-                    $cond = ASTNode->new_value_node($signedness);
+                    $cond = ASTNode->new_num_node($signedness);
                 }
                 print_div_rem_op($lhs_node, $rhs_node, $cond, $curr_set, $lookup, $indent_lvl);
 
@@ -838,7 +835,7 @@ sub print_ast {
             #print_func("ops->signedMultiply", $func_args, $curr_set, $lookup, $indent_lvl);
                 #}
         }
-        elsif ($func_op == ASTType::OP_NEG) {
+        elsif ($func_op eq ASTType::OP_NEG) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -847,7 +844,7 @@ sub print_ast {
                 print_func("ops->negate", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_IF_THEN_ELSE) {
+        elsif ($func_op eq ASTType::OP_IF_THEN_ELSE) {
             if ($func_args->[1]->is_block_node() || $func_args->[2]->is_block_node()) {
                 my $if_ite_node = $func_args->[0];
                 rec_add_ite($func_args->[1], $if_ite_node);
@@ -858,7 +855,7 @@ sub print_ast {
                 print_func("ops->ite", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_EXTRACT) {
+        elsif ($func_op eq ASTType::OP_EXTRACT) {
             print "ops->extract(";
             print_ast($func_args->[0], $curr_set, $lookup, $indent_lvl);
             if ($func_args->[1]->is_number_node() && $func_args->[2]->is_number_node()) {
@@ -875,7 +872,7 @@ sub print_ast {
             }
             print ")";
         }
-        elsif ($func_op == ASTType::OP_SHIFT_LEFT) {
+        elsif ($func_op eq ASTType::OP_SHIFT_LEFT) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -884,7 +881,7 @@ sub print_ast {
                 print_func("ops->shiftLeft", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_SHIFT_RIGHT) {
+        elsif ($func_op eq ASTType::OP_SHIFT_RIGHT) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -893,7 +890,7 @@ sub print_ast {
                 print_func("ops->shiftRight", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_SHIFT_RIGHT_ARITH) {
+        elsif ($func_op eq ASTType::OP_SHIFT_RIGHT_ARITH) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -902,7 +899,7 @@ sub print_ast {
                 print_func("ops->shiftRightArithmetic", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_ROTATE_LEFT) {
+        elsif ($func_op eq ASTType::OP_ROTATE_LEFT) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -911,7 +908,7 @@ sub print_ast {
                 print_func("ops->rotateLeft", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_ROTATE_RIGHT) {
+        elsif ($func_op eq ASTType::OP_ROTATE_RIGHT) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -920,7 +917,7 @@ sub print_ast {
                 print_func("ops->rotateRight", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_BITWISE_AND) {
+        elsif ($func_op eq ASTType::OP_BITWISE_AND) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -929,7 +926,7 @@ sub print_ast {
                 print_func("ops->and_", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_BITWISE_OR) {
+        elsif ($func_op eq ASTType::OP_BITWISE_OR) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -938,7 +935,7 @@ sub print_ast {
                 print_func("ops->or_", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_BITWISE_XOR) {
+        elsif ($func_op eq ASTType::OP_BITWISE_XOR) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -947,7 +944,7 @@ sub print_ast {
                 print_func("ops->xor_", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_BITWISE_NOT) {
+        elsif ($func_op eq ASTType::OP_BITWISE_NOT) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -956,7 +953,7 @@ sub print_ast {
                 print_func("ops->invert", $func_args, $curr_set, $lookup, $indent_lvl);
             }
         }
-        elsif ($func_op == ASTType::OP_BOOL_AND) {
+        elsif ($func_op eq ASTType::OP_BOOL_AND) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -969,7 +966,7 @@ sub print_ast {
                 print "))";
             }
         }
-        elsif ($func_op == ASTType::OP_BOOL_OR) {
+        elsif ($func_op eq ASTType::OP_BOOL_OR) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -982,7 +979,7 @@ sub print_ast {
                 print "))";
             }
         }
-        elsif ($func_op == ASTType::OP_BOOL_NOT) {
+        elsif ($func_op eq ASTType::OP_BOOL_NOT) {
             my $const_fold_result = try_const_fold($ast);
             if ($const_fold_result->{ok}) {
                 print $const_fold_result->{value};
@@ -993,55 +990,55 @@ sub print_ast {
                 print "))";
             }
         }
-        elsif ($func_op == ASTType::OP_TO_BOOL) {
+        elsif ($func_op eq ASTType::OP_TO_BOOL) {
             print_func("ops->ite", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_EQUAL) {
+        elsif ($func_op eq ASTType::OP_IS_EQUAL) {
             print_func("ops->isEqual", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_NOT_EQUAL) {
+        elsif ($func_op eq ASTType::OP_IS_NOT_EQUAL) {
             print_func("ops->isNotEqual", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_SIGNED_LESS_THAN) {
+        elsif ($func_op eq ASTType::OP_IS_SIGNED_LESS_THAN) {
             print_func("ops->isSignedLessThan", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_SIGNED_GREATER_THAN) {
+        elsif ($func_op eq ASTType::OP_IS_SIGNED_GREATER_THAN) {
             print_func("ops->isSignedGreaterThan", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_SIGNED_LESS_THAN_EQUAL) {
+        elsif ($func_op eq ASTType::OP_IS_SIGNED_LESS_THAN_EQUAL) {
             print_func("ops->isSignedLessThanOrEqual", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_SIGNED_GREATER_THAN_EQUAL) {
+        elsif ($func_op eq ASTType::OP_IS_SIGNED_GREATER_THAN_EQUAL) {
             print_func("ops->isSignedGreaterThanOrEqual", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_UNSIGNED_LESS_THAN) {
+        elsif ($func_op eq ASTType::OP_IS_UNSIGNED_LESS_THAN) {
             print_func("ops->isUnsignedLessThan", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_UNSIGNED_GREATER_THAN) {
+        elsif ($func_op eq ASTType::OP_IS_UNSIGNED_GREATER_THAN) {
             print_func("ops->isUnsignedGreaterThan", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_UNSIGNED_LESS_THAN_EQUAL) {
+        elsif ($func_op eq ASTType::OP_IS_UNSIGNED_LESS_THAN_EQUAL) {
             print_func("ops->isUnsignedLessThanOrEqual", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_UNSIGNED_GREATER_THAN_EQUAL) {
+        elsif ($func_op eq ASTType::OP_IS_UNSIGNED_GREATER_THAN_EQUAL) {
             print_func("ops->isUnsignedGreaterThanOrEqual", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_IS_ZERO) {
+        elsif ($func_op eq ASTType::OP_IS_ZERO) {
             print_func("d->isZero", $func_args, $curr_set, $lookup, $indent_lvl);
         }
         # Handle special functions
         # Print the function all at once
-        elsif ($func_op == ASTType::OP_GET_PC) {
+        elsif ($func_op eq ASTType::OP_GET_PC) {
             print "PC";
         }
-        elsif ($func_op == ASTType::OP_GET_NEXT_PC) {
+        elsif ($func_op eq ASTType::OP_GET_NEXT_PC) {
             print "ops->add(PC, ops->number_(@{[XLENBITS]}, insn->get_size()))";
         }
-        elsif ($func_op == ASTType::OP_SET_NEXT_PC) {
+        elsif ($func_op eq ASTType::OP_SET_NEXT_PC) {
             print_indent("", $indent_lvl);
             print_func("d->BranchTo", $func_args, $curr_set, $lookup, $indent_lvl);
         }
-        elsif ($func_op == ASTType::OP_EXTEND_VALUE) {
+        elsif ($func_op eq ASTType::OP_EXTEND_VALUE) {
             my $target = $func_args->[0]->{value};
             print "(@{[IS_UNSIGNED_VAR]} ? d->SignExtend($target, @{[XLENBITS]}) : d->ZeroExtend($target, @{[XLENBITS]}))";
         }
@@ -1079,7 +1076,7 @@ sub print_ast {
                 }
             }
         }
-        elsif ($children_node->[0]->is_func_node() && $children_node->[0]->{value} == ASTType::OP_IF_THEN_ELSE) {
+        elsif ($children_node->[0]->is_func_node() && $children_node->[0]->{value} eq ASTType::OP_IF_THEN_ELSE) {
             $ast->{value}->append_attribute("ite_signedness", 1);
         }
 
@@ -1133,8 +1130,15 @@ sub print_ast {
         }
     }
     elsif ($ast->is_hex_node()) {
-        my $hex_value = "0x$ast->{value}";
-        my $len = length($ast->{value}) * 4;
+        my $hex_str = $ast->{value};
+        my $hex_value = "0x$hex_str";
+        my $len = length($hex_str) * 4;
+        print "ops->number_($len, $hex_value)";
+    }
+    elsif ($ast->is_bin_node()) {
+        my $bin_str = $ast->{value};
+        my $hex_value = sprintf("%x", oct("0b$bin_str"));
+        my $len = length($bin_str);
         print "ops->number_($len, $hex_value)";
     }
     elsif ($ast->is_return_node()) {
@@ -1147,7 +1151,7 @@ sub print_ast {
             my $is_unsigned = ($ArgsXlat::conv_args_tuple->[0]->[3]->{E_lit}->[0]) eq "L_true";
             my $width_bytes = $ArgsXlat::conv_args_tuple->[0]->[4]->{E_lit}->[0]->{L_num};
             if (!$is_unsigned) {
-                if ($width_bytes == "1") {
+                if ($width_bytes eq "1") {
                     $conv_insn = "LB";
                 }
                 elsif ($width_bytes eq "2") {

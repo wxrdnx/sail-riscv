@@ -16,9 +16,6 @@ use ASTType qw(
     LIT_NUM
     LIT_ID
     LIT_HEX
-    SCALAR_TYPE_ANY
-    SCALAR_TYPE_INT
-    SCALAR_TYPE_BOOL
     EXP_VAR
     EXP_LIT
     EXP_FUNC
@@ -37,7 +34,7 @@ use ASTType qw(
     EXP_FIELD
     EXP_CONVERT
     EXP_EXCEPTION
-    OP_NONE
+    OP_IDENT
     OP_SIGN_EXTEND
     OP_ZERO_EXTEND
     OP_READ
@@ -430,8 +427,8 @@ sub do_exp {
             elsif ($function_name eq "bool_bits_forwards") {
                 my ($exp_ast) = @{$exps_ast};
                 my $exp_node = $self->do_exp($exp_ast, $curr_set);
-                my $impl_node1 = ASTNode->new_value_node(1);
-                my $impl_node2 = ASTNode->new_value_node(0);
+                my $impl_node1 = ASTNode->new_num_node(1);
+                my $impl_node2 = ASTNode->new_num_node(0);
 
                 return ASTNode->new_func_node(OP_TO_BOOL, [$exp_node, $impl_node1, $impl_node2]);
             }
@@ -444,7 +441,7 @@ sub do_exp {
                 my $temp_node = ASTNode->new_id_node(TEMP_VAR);
                 my $assign_node = ASTNode->new_assign_node($temp_node, $exp_node);
                 my @part_nodes = map {
-                    ASTNode->new_func_node(OP_EXTRACT, [$temp_node, ASTNode->new_value_node($_), ASTNode->new_value_node($_ + 8)]);
+                    ASTNode->new_func_node(OP_EXTRACT, [$temp_node, ASTNode->new_num_node($_), ASTNode->new_num_node($_ + 8)]);
                 } grep { $_ % 8 == 0 } 0.. XLENBITS - 1;
                 my $add_node = $part_nodes[0];
                 for my $i (1 .. $#part_nodes) {
@@ -813,8 +810,8 @@ sub do_exp {
             elsif ($function_name =~ /^rX_(S|bits)$/) {
                 my ($id_ast) = @{$exps_ast};
                 my $id_node = $self->do_exp($id_ast, $curr_set);
-                my $impl_node1 = ASTNode->new_value_node(XLENBITS);
-                my $impl_node2 = ASTNode->new_value_node(0);
+                my $impl_node1 = ASTNode->new_num_node(XLENBITS);
+                my $impl_node2 = ASTNode->new_num_node(0);
                 return ASTNode->new_func_node(OP_READ_REG, [$id_node, $impl_node1, $impl_node2]);
             }
             elsif ($function_name =~ /^wX_(S|bits)$/) {
@@ -849,10 +846,10 @@ sub do_exp {
                 my ($id_ast) = @{$exps_ast};
                 my $id_node = $self->do_exp($id_ast, $curr_set);
                 if ($riscv_exts->has($id_node->{value})) {
-                    return ASTNode->new_func_node(OP_BOOL, [ASTNode->new_value_node(1)]);
+                    return ASTNode->new_func_node(OP_BOOL, [ASTNode->new_num_node(1)]);
                 }
                 else {
-                    return ASTNode->new_func_node(OP_BOOL, [ASTNode->new_value_node(0)]);
+                    return ASTNode->new_func_node(OP_BOOL, [ASTNode->new_num_node(0)]);
                 }
             }
             elsif ($function_name =~ /^(.*)_Exception$/) {
@@ -930,7 +927,7 @@ sub do_exp {
         my ($id_ast, $match_list_ast) = @{$ast->{E_match}};
         my $id = $self->do_exp($id_ast, $curr_set);
         my @match_list_node;
-        if ($id->{type} == LIT_ID && $id->{value} eq "op") {
+        if ($id->is_id_node() && $id->{value} eq "op") {
             @match_list_node = map {
                 my ($key, $value) = @{$self->do_pexp($_, $curr_set)};
                 ASTNode->new_match_op_node($key, $value);
@@ -1231,17 +1228,17 @@ sub do_exp {
         # Immediates (imm and shamt) need to be read in ROSE
         if ($id =~ /^(imm|shamt)$/) {
             my $id_node = ASTNode->new_id_node("imm");
-            my $impl_node1 = ASTNode->new_value_node(XLENBITS);
-            my $impl_node2 = ASTNode->new_value_node(0);
+            my $impl_node1 = ASTNode->new_num_node(XLENBITS);
+            my $impl_node2 = ASTNode->new_num_node(0);
             return ASTNode->new_func_node(OP_READ_IMM, [$id_node, $impl_node1, $impl_node2]);
         }
         # In RISC-V SAIL, xlen is assigned to 64, which is XLENBITS in ROSE
         if ($id eq XLEN_VAR) {
-            return ASTNode->new_value_node(XLENBITS);
+            return ASTNode->new_num_node(XLENBITS);
         }
         # In RISC-V SAIL, log2_xlen is 6
         if ($id eq LOG2_XLEN_VAR) {
-            return ASTNode->new_value_node(LOG2_XLENBITS);
+            return ASTNode->new_num_node(LOG2_XLENBITS);
         }
         return ASTNode->new_id_node($id);
     }
@@ -1249,11 +1246,15 @@ sub do_exp {
         my ($lit_ast) = @{$ast->{E_lit}};
         if (exists $lit_ast->{L_num}) {
             my $num_val = $lit_ast->{L_num};
-            return ASTNode->new_value_node($num_val);
+            return ASTNode->new_num_node($num_val);
         }
         elsif (exists $lit_ast->{L_hex}) {
             my $hex_val = $lit_ast->{L_hex};
             return ASTNode->new_hex_node($hex_val);
+        }
+        elsif (exists $lit_ast->{L_bin}) {
+            my $bin_val = $lit_ast->{L_bin};
+            return ASTNode->new_bin_node($bin_val);
         }
     }
     elsif (exists $ast->{E_field}) {

@@ -40,7 +40,7 @@ use constant {
 # We are interested in the following riscv instruction subsets
 #
 our $riscv_subsets = Set::Scalar->new(
-    "CLMUL",
+    "ZBS_IOP",
     #"UTYPE",
     #"JAL",
     #"BTYPE",

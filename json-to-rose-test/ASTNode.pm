@@ -29,7 +29,7 @@ sub new_null_node {
     return $class->new(type => ASTType::LIT_NULL);
 }
 
-sub new_value_node {
+sub new_num_node {
     my ($class, $value) = @_;
     return $class->new(type => ASTType::LIT_NUM, value => $value);
 }
@@ -42,6 +42,11 @@ sub new_id_node {
 sub new_hex_node {
     my ($class, $hex, $args) = @_;
     return $class->new(type => ASTType::LIT_HEX, value => $hex, children => $args);
+}
+
+sub new_bin_node {
+    my ($class, $bin, $args) = @_;
+    return $class->new(type => ASTType::LIT_BIN, value => $bin, children => $args);
 }
 
 sub new_var_node {
@@ -125,12 +130,12 @@ sub new_exception_node {
 
 sub new_number_node {
     my ($class, $value) = @_;
-    return $class->new(type => ASTType::EXP_FUNC, value => ASTType::OP_NUMBER, children => [ASTNode->new_value_node(ParserConst::XLENBITS), ASTNode->new_value_node($value)]);
+    return $class->new(type => ASTType::EXP_FUNC, value => ASTType::OP_NUMBER, children => [ASTNode->new_num_node(ParserConst::XLENBITS), ASTNode->new_num_node($value)]);
 }
 
 sub new_bool_node {
     my ($class, $value) = @_;
-    return $class->new(type => ASTType::EXP_FUNC, value => ASTType::OP_BOOL, children => [ASTNode->new_value_node($value)]);
+    return $class->new(type => ASTType::EXP_FUNC, value => ASTType::OP_BOOL, children => [ASTNode->new_num_node($value)]);
 }
 
 sub new_ite_node {
@@ -150,127 +155,132 @@ sub new_vec_range_node {
 
 sub is_null_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::LIT_NULL;
-}
-
-sub is_value_node {
-    my ($self) = @_;
-    return $self->{type} == ASTType::LIT_NUM;
+    return $self->{type} eq ASTType::LIT_NULL;
 }
 
 sub is_id_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::LIT_ID;
+    return $self->{type} eq ASTType::LIT_ID;
+}
+
+sub is_num_node {
+    my ($self) = @_;
+    return $self->{type} eq ASTType::LIT_NUM;
+}
+
+sub is_bin_node {
+    my ($self) = @_;
+    return $self->{type} eq ASTType::LIT_BIN;
 }
 
 sub is_hex_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::LIT_HEX;
+    return $self->{type} eq ASTType::LIT_HEX;
 }
 
 sub is_func_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_FUNC;
+    return $self->{type} eq ASTType::EXP_FUNC;
 }
 
 sub is_tuple_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_TUPLE;
+    return $self->{type} eq ASTType::EXP_TUPLE;
 }
 
 sub is_wild_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_WILD;
+    return $self->{type} eq ASTType::EXP_WILD;
 }
 
 sub is_block_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_BLOCK;
+    return $self->{type} eq ASTType::EXP_BLOCK;
 }
 
 sub is_for_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_FOR;
+    return $self->{type} eq ASTType::EXP_FOR;
 }
 
 sub is_assign_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_ASSIGN;
+    return $self->{type} eq ASTType::EXP_ASSIGN;
 }
 
 sub is_match_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_MATCH;
+    return $self->{type} eq ASTType::EXP_MATCH;
 }
 
 sub is_match_op_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_MATCH_OP;
+    return $self->{type} eq ASTType::EXP_MATCH_OP;
 }
 
 sub is_app_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_APP;
+    return $self->{type} eq ASTType::EXP_APP;
 }
 
 sub is_ternary_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_TERNARY;
+    return $self->{type} eq ASTType::EXP_TERNARY;
 }
 
 sub is_return_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_RETURN;
+    return $self->{type} eq ASTType::EXP_RETURN;
 }
 
 sub is_field_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_FIELD;
+    return $self->{type} eq ASTType::EXP_FIELD;
 }
 
 sub is_convert_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_CONVERT;
+    return $self->{type} eq ASTType::EXP_CONVERT;
 }
 
 sub is_exception_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_EXCEPTION;
+    return $self->{type} eq ASTType::EXP_EXCEPTION;
 }
 
 sub is_number_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_FUNC && $self->{value} == ASTType::OP_NUMBER;
+    return $self->{type} eq ASTType::EXP_FUNC && $self->{value} eq ASTType::OP_NUMBER;
 }
 
 sub is_bool_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_FUNC && $self->{value} == ASTType::OP_BOOL;
+    return $self->{type} eq ASTType::EXP_FUNC && $self->{value} eq ASTType::OP_BOOL;
 }
 
 sub is_ite_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_FUNC && $self->{value} == ASTType::OP_IF_THEN_ELSE;
+    return $self->{type} eq ASTType::EXP_FUNC && $self->{value} eq ASTType::OP_IF_THEN_ELSE;
 }
 
 sub is_lit_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_LIT;
+    return $self->{type} eq ASTType::EXP_LIT;
 }
 
 sub is_var_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_VAR;
+    return $self->{type} eq ASTType::EXP_VAR;
 }
 
 sub is_vec_index_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_VEC_INDEX;
+    return $self->{type} eq ASTType::EXP_VEC_INDEX;
 }
 
 sub is_vec_range_node {
     my ($self) = @_;
-    return $self->{type} == ASTType::EXP_VEC_RANGE;
+    return $self->{type} eq ASTType::EXP_VEC_RANGE;
 }
 
 sub attribute_exists {
